@@ -134,13 +134,23 @@ void Value::set_data(char *data, int length)
   }
 }
 
-void Value::set_int(int val)
+void Value::set_int(int val, AttrType type)
 {
   reset();
-  attr_type_        = AttrType::INTS;
+  attr_type_        = type;
   value_.int_value_ = val;
   length_           = sizeof(val);
 }
+
+void Value::set_int(int val)
+{
+  // reset();
+  // attr_type_        = AttrType::INTS;
+  // value_.int_value_ = val;
+  // length_           = sizeof(val);
+  // 调用新的重载函数，并明确类型为INTS
+  set_int(val, AttrType::INTS);
+ }
 
 void Value::set_float(float val)
 {
