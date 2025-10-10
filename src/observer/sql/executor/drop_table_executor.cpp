@@ -28,13 +28,13 @@ RC DropTableExecutor::execute(SQLStageEvent *sql_event)
   
   if (rc == RC::SUCCESS) {
     // vvvvvvvv 这是修改过的代码行 vvvvvvvv
-    sql_result->set_state_string("seccessfully done"); // 使用 set_state_string 替代
+    // sql_result->set_state_string("seccessfully done"); // 使用 set_state_string 替代
     // ^^^^^^^^ 这是修改过的代码行 ^^^^^^^^
   } else {
     LOG_WARN("failed to drop table, rc=%d:%s", rc, strrc(rc));
     // 错误信息应该在 db->drop_table 内部设置，或在这里转换
     // 如果db->drop_table已经设置了错误信息，这里可以省略
-    sql_result->set_state_string("failed to drop table");
+    // sql_result->set_state_string("failed to drop table");
   }
 
   return rc;
