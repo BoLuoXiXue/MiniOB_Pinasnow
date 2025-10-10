@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/index/bplus_tree_index.h"
 #include "storage/common/meta_util.h"
 #include "storage/db/db.h"
+// 在 heap_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
+#include <filesystem>
 
 
 HeapTableEngine::~HeapTableEngine()
@@ -339,5 +341,41 @@ RC HeapTableEngine::open()
     }
     indexes_.push_back(index);
   }
+  return rc;
+}
+
+RC HeapTableEngine::drop_physical_files()
+{
+  RC rc = RC::SUCCESS;
+  LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
+
+  // 1. 删除所有索引文件
+  for (Index *index : indexes_) {
+    string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index->index_meta().name());
+    if (std::filesystem::exists(index_file_path)) {
+      error_code ec;
+      std::filesystem::remove(std::filesystem::path(index_file_path), ec);
+      if (ec) {
+        LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
+        rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+      } else {
+        LOG_INFO("Index file removed: %s", index_file_path.c_str());
+      }
+    }
+  }
+
+  // 2. 删除数据文件
+  string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
+  if (std::filesystem::exists(data_file_path)) {
+    error_code ec;
+    std::filesystem::remove(std::filesystem::path(data_file_path), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
+      rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+    } else {
+      LOG_INFO("Data file removed: %s", data_file_path.c_str());
+    }
+  }
+
   return rc;
 }

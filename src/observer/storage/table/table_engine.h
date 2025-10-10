@@ -56,6 +56,12 @@ public:
   virtual RC     open()                                                                      = 0;
   // TODO: remove this function
   virtual RC init() = 0;
+  // vvvvvvvv 在此处添加新函数 vvvvvvvv
+  /**
+   * @brief 删除此存储引擎管理的所有物理文件（例如数据、索引文件）
+   */
+  virtual RC     drop_physical_files()                                                       = 0;
+  // ^^^^^^^^ 在此处添加新函数 ^^^^^^^^
 
 protected:
   TableMeta *table_meta_ = nullptr;
