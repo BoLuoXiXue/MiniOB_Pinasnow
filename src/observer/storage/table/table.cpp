@@ -227,6 +227,7 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
 
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
     const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
+    // LOG_WARN("[DEBUG] Checking field: %s, a_type_is: %d", field->name(), static_cast<int>(field->type()));
     const Value &    value = values[i];
     if (field->type() != value.attr_type()) {
       Value real_value;

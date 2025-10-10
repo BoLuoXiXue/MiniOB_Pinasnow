@@ -1,13 +1,3 @@
-/* Copyright (c) 2021 OceanBase and/or its affiliates. All rights reserved.
-miniob is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-         http://license.coscl.org.cn/MulanPSL2
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details. */
-
 #include "common/lang/comparator.h"
 #include "common/log/log.h"
 #include "common/type/char_type.h"
@@ -29,23 +19,41 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
-    default: return RC::UNIMPLEMENTED;
+    case AttrType::DATES: {
+      // 调用 DateType 中实现的从字符串设置值的函数
+      // 这会复用日期格式的解析和合法性校验逻辑
+      return DataType::type_instance(AttrType::DATES)->set_value_from_str(result, val.get_string());
+    }
+    // 这里可以为将来支持 CHARS -> INT, CHARS -> FLOAT 添加转换逻辑
+    // case AttrType::INTS: { ... }
+    // case AttrType::FLOATS: { ... }
+    default:
+      // 对于其他所有不支持的转换，返回更明确的 UNIMPLEMENTED
+      return RC::UNIMPLEMENTED;
   }
+  // 理论上不会执行到这里，但为了编译器满意，保留它
   return RC::SUCCESS;
 }
 
 int CharType::cast_cost(AttrType type)
 {
+  // 告诉优化器类型转换的成本
   if (type == AttrType::CHARS) {
-    return 0;
+    return 0; // 同类型转换，成本为0
+  } else if (type == AttrType::DATES) {
+    return 1; // CHARS -> DATES 是一个合法的隐式转换，成本设为一个较小的值
   }
+  // 对于其他不支持的转换，成本为无穷大
   return INT32_MAX;
 }
 
 RC CharType::to_string(const Value &val, string &result) const
 {
-  stringstream ss;
-  ss << val.value_.pointer_value_;
-  result = ss.str();
+  // 这里需要确保 val.value_.pointer_value_ 不是 nullptr
+  if (val.value_.pointer_value_ == nullptr) {
+    result = "NULL"; // 或者空字符串，取决于系统如何定义
+  } else {
+    result = val.value_.pointer_value_;
+  }
   return RC::SUCCESS;
 }

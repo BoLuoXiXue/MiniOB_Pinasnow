@@ -4,6 +4,7 @@
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+#include <cstdio> // 引入 sscanf
 
 // 内部函数：检查是否为闰年
 bool is_leap_year(int year) {
@@ -47,7 +48,7 @@ void days_to_date(int32_t total_days, int& year, int& month, int& day) {
     int d = (4 * c + 3) / 1461;
     int e = c - (1461 * d) / 4;
     int m = (5 * e + 2) / 153;
-    day = e - (153 * m + 2) / 5 + 1;
+    day = e - (153 * m + 2) / 5;
     month = m < 10 ? m + 3 : m - 9;
     year = b * 100 + d + (month <= 2);
 }
@@ -65,32 +66,27 @@ int DateType::compare(const Value &left, const Value &right) const
 
 RC DateType::set_value_from_str(Value &val, const string &data) const
 {
-    // 期望格式: YYYY-MM-DD
-    if (data.length() != 10 || data[4] != '-' || data[7] != '-') {
+    int year, month, day;
+
+    // 使用 sscanf 来灵活解析 YYYY-M-D, YYYY-MM-DD 等格式
+    // 它会读取三个整数，并确保它们之间是用 '-' 分隔的
+    if (sscanf(data.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
         LOG_WARN("Invalid date format, expect YYYY-MM-DD", "date_string", data.c_str());
         return RC::INVALID_ARGUMENT;
     }
-
-    try {
-        int year = std::stoi(data.substr(0, 4));
-        int month = std::stoi(data.substr(5, 2));
-        int day = std::stoi(data.substr(8, 2));
-
-        if (!is_valid_date(year, month, day)) {
-            LOG_WARN("Invalid date value", "year", year, "month", month, "day", day);
-            return RC::INVALID_ARGUMENT;
-        }
-
-        // 内部使用一个整数存储从某个基准日期开始的天数，以避免2038问题
-        val.set_int(date_to_days(year, month, day), AttrType::DATES);
-
-    } catch (const std::invalid_argument& ia) {
-        LOG_WARN("Failed to parse date string, invalid argument", "date_string", data.c_str());
-        return RC::INVALID_ARGUMENT;
-    } catch (const std::out_of_range& oor) {
-        LOG_WARN("Failed to parse date string, out of range", "date_string", data.c_str());
+    
+    if (year < 0 || year > 9999) {
+        LOG_WARN("Invalid year format, a four-digit year is expected", "year", year);
         return RC::INVALID_ARGUMENT;
     }
+
+    if (!is_valid_date(year, month, day)) {
+        LOG_WARN("Invalid date value", "year", year, "month", month, "day", day);
+        return RC::INVALID_ARGUMENT;
+    }
+
+    // 内部使用一个整数存储从某个基准日期开始的天数，以避免2038问题
+    val.set_int(date_to_days(year, month, day), AttrType::DATES);
 
     return RC::SUCCESS;
 }
@@ -103,6 +99,7 @@ RC DateType::to_string(const Value &val, string &result) const
     days_to_date(total_days, year, month, day);
 
     std::ostringstream ss;
+    // 输出时统一格式化为两位日月
     ss << std::setfill('0') << std::setw(4) << year << "-"
        << std::setfill('0') << std::setw(2) << month << "-"
        << std::setfill('0') << std::setw(2) << day;
