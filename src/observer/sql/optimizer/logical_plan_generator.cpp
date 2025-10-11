@@ -1,18 +1,6 @@
-/* Copyright (c) 2023 OceanBase and/or its affiliates. All rights reserved.
-miniob is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-         http://license.coscl.org.cn/MulanPSL2
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details. */
-
-//
-// Created by Wangyunlai on 2023/08/16.
-//
-
 #include "sql/optimizer/logical_plan_generator.h"
+#include "sql/expr/expression.h" // <-- 确保 expression.h 被包含
+#include "storage/field/field.h"   // <-- 1. 新增头文件
 
 #include "common/log/log.h"
 
@@ -26,6 +14,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/project_logical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
 #include "sql/operator/group_by_logical_operator.h"
+#include "sql/operator/update_logical_operator.h" // <-- 新增
 
 #include "sql/stmt/calc_stmt.h"
 #include "sql/stmt/delete_stmt.h"
@@ -33,6 +22,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/filter_stmt.h"
 #include "sql/stmt/insert_stmt.h"
 #include "sql/stmt/select_stmt.h"
+#include "sql/stmt/update_stmt.h" // <--- 在这里添加这一行
 #include "sql/stmt/stmt.h"
 
 #include "sql/expr/expression_iterator.h"
@@ -67,6 +57,13 @@ RC LogicalPlanGenerator::create(Stmt *stmt, unique_ptr<LogicalOperator> &logical
 
       rc = create_plan(delete_stmt, logical_operator);
     } break;
+
+    // vvvvvvvvvv 新增 case vvvvvvvvvv
+    case StmtType::UPDATE: {
+      UpdateStmt *update_stmt = static_cast<UpdateStmt *>(stmt);
+      rc = create_plan(update_stmt, logical_operator);
+    } break;
+    // ^^^^^^^^^^ 新增 case ^^^^^^^^^^
 
     case StmtType::EXPLAIN: {
       ExplainStmt *explain_stmt = static_cast<ExplainStmt *>(stmt);
@@ -355,5 +352,74 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
   auto group_by_oper = make_unique<GroupByLogicalOperator>(std::move(group_by_expressions),
                                                            std::move(aggregate_expressions));
   logical_operator = std::move(group_by_oper);
+  return RC::SUCCESS;
+}
+
+// vvvvvvvvvv 这是需要修正的函数 vvvvvvvvvv
+RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<LogicalOperator> &logical_operator)
+{
+  Table *table = update_stmt->table();
+  const ConditionFilter *filter = update_stmt->filter();
+
+  // 1. 创建 TableGet 算子以扫描表
+  unique_ptr<LogicalOperator> current_op(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
+
+  // 2. 如果有 WHERE 条件，创建 Predicate 算子
+  if (filter != nullptr) {
+    const auto* composite_filter = static_cast<const CompositeConditionFilter*>(filter);
+    vector<unique_ptr<Expression>> cmp_exprs;
+    for (int i = 0; i < composite_filter->filter_num(); ++i) {
+        const auto& cond = static_cast<const DefaultConditionFilter&>(composite_filter->filter(i));
+        const ConDesc& left_desc = cond.left();
+        const ConDesc& right_desc = cond.right();
+
+        // 2.1 构造左表达式
+        unique_ptr<Expression> left;
+        if (left_desc.is_attr) {
+          // 修正: 创建 FieldExpr 而不是 UnboundFieldExpr
+          const FieldMeta* field_meta = table->table_meta().find_field_by_offset(left_desc.attr_offset);
+          if (nullptr == field_meta) { return RC::INTERNAL; /* 字段未找到 */ }
+          Field field(table, field_meta);
+          left = make_unique<FieldExpr>(field);
+        } else {
+          left = make_unique<ValueExpr>(left_desc.value);
+        }
+        
+        // 2.2 构造右表达式
+        unique_ptr<Expression> right;
+        if (right_desc.is_attr) {
+          // 修正: 创建 FieldExpr 而不是 UnboundFieldExpr
+          const FieldMeta* field_meta = table->table_meta().find_field_by_offset(right_desc.attr_offset);
+          if (nullptr == field_meta) { return RC::INTERNAL; /* 字段未找到 */ }
+          Field field(table, field_meta);
+          right = make_unique<FieldExpr>(field);
+        } else {
+          right = make_unique<ValueExpr>(right_desc.value);
+        }
+
+        cmp_exprs.emplace_back(new ComparisonExpr(cond.comp_op(), std::move(left), std::move(right)));
+    }
+
+    unique_ptr<Expression> predicate_expr;
+    if (cmp_exprs.size() == 1) {
+      predicate_expr = std::move(cmp_exprs.front());
+    } else if (cmp_exprs.size() > 1) {
+      predicate_expr = make_unique<ConjunctionExpr>(ConjunctionExpr::Type::AND, cmp_exprs);
+    }
+
+    if (predicate_expr) {
+        auto predicate_op = make_unique<PredicateLogicalOperator>(std::move(predicate_expr));
+        predicate_op->add_child(std::move(current_op));
+        current_op = std::move(predicate_op);
+    }
+  }
+
+  // 3. 创建 Update 算子
+  auto update_op = make_unique<UpdateLogicalOperator>(
+      table, update_stmt->updated_field(), update_stmt->new_value());
+  
+  update_op->add_child(std::move(current_op));
+
+  logical_operator = std::move(update_op);
   return RC::SUCCESS;
 }

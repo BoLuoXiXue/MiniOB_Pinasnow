@@ -28,6 +28,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/index_scan_physical_operator.h"
 #include "sql/operator/insert_logical_operator.h"
 #include "sql/operator/insert_physical_operator.h"
+#include "sql/operator/update_logical_operator.h" // <-- 新增
+#include "sql/operator/update_physical_operator.h" // <-- 新增
 #include "sql/operator/join_logical_operator.h"
 #include "sql/operator/nested_loop_join_physical_operator.h"
 #include "sql/operator/predicate_logical_operator.h"
@@ -74,6 +76,12 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
     case LogicalOperatorType::DELETE: {
       return create_plan(static_cast<DeleteLogicalOperator &>(logical_operator), oper, session);
     } break;
+
+    // vvvvvvvvvv 新增 case vvvvvvvvvv
+    case LogicalOperatorType::UPDATE: {
+      return create_plan(static_cast<UpdateLogicalOperator &>(logical_operator), oper, session);
+    } break;
+    // ^^^^^^^^^^ 新增 case ^^^^^^^^^^
 
     case LogicalOperatorType::EXPLAIN: {
       return create_plan(static_cast<ExplainLogicalOperator &>(logical_operator), oper, session);
@@ -275,6 +283,37 @@ RC PhysicalPlanGenerator::create_plan(DeleteLogicalOperator &delete_oper, unique
   }
   return rc;
 }
+
+// vvvvvvvvvv 新增函数 vvvvvvvvvv
+RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
+{
+  RC rc = RC::SUCCESS;
+
+  // 1. 递归地为其子算子创建物理计划
+  vector<unique_ptr<LogicalOperator>> &child_opers = update_oper.children();
+  if (child_opers.size() != 1) {
+    LOG_WARN("Update operator should have exactly one child");
+    return RC::INTERNAL;
+  }
+  
+  unique_ptr<PhysicalOperator> child_physical_oper;
+  rc = create(*child_opers.front(), child_physical_oper, session);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("failed to create child physical operator for update operator", "rc", strrc(rc));
+    return rc;
+  }
+
+  // 2. 创建 UpdatePhysicalOperator
+  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(
+      update_oper.table(), update_oper.updated_field(), update_oper.new_value());
+
+  // 3. 将子物理计划设置为其子节点
+  update_phy_oper->add_child(std::move(child_physical_oper));
+  
+  oper = std::move(update_phy_oper);
+  return rc;
+}
+// ^^^^^^^^^^ 新增函数 ^^^^^^^^^^
 
 RC PhysicalPlanGenerator::create_plan(ExplainLogicalOperator &explain_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
 {

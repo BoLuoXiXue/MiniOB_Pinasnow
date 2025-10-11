@@ -31,6 +31,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/show_tables_stmt.h"
 #include "sql/stmt/trx_begin_stmt.h"
 #include "sql/stmt/trx_end_stmt.h"
+#include "sql/stmt/update_stmt.h" // <--- 1. 新增头文件
 
 bool stmt_type_ddl(StmtType type)
 {
@@ -57,6 +58,11 @@ RC Stmt::create_stmt(Db *db, ParsedSqlNode &sql_node, Stmt *&stmt)
     case SCF_DELETE: {
       return DeleteStmt::create(db, sql_node.deletion, stmt);
     }
+    // vvvvvvvvvv 2. 新增 UPDATE 处理分支 vvvvvvvvvv
+    case SCF_UPDATE: {
+      return UpdateStmt::create(db, sql_node.update, stmt);
+    }
+    // ^^^^^^^^^^ 2. 新增 UPDATE 处理分支 ^^^^^^^^^^
     case SCF_SELECT: {
       return SelectStmt::create(db, sql_node.selection, stmt);
     }
