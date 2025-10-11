@@ -172,6 +172,30 @@ RC MvccTrx::delete_record(Table *table, Record &record)
   return RC::SUCCESS;
 }
 
+RC MvccTrx::update_record(Table *table, Record &old_record, Record &new_record)
+{
+  // 步骤1：逻辑删除旧记录。
+  // 这个函数会检查并发冲突，并将旧记录的 end_xid 标记为当前事务ID，
+  // 同时记录删除日志，并将操作添加到事务的操作列表中。
+  RC rc = delete_record(table, old_record);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("Failed to mark old record as deleted during update", "rc", strrc(rc));
+    return rc;
+  }
+
+  // 步骤2：插入新版本的记录。
+  // 这个函数会将新记录的 begin_xid 标记为当前事务ID，
+  // 然后物理插入这条新记录，记录插入日志，并将操作添加到事务的操作列表中。
+  rc = insert_record(table, new_record);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("Failed to insert new record during update", "rc", strrc(rc));
+    // 如果插入失败，整个事务最终会回滚，
+    // 回滚操作会撤销步骤1中对旧记录的“删除标记”，从而保证原子性。
+  }
+  
+  return rc;
+}
+
 RC MvccTrx::visit_record(Table *table, Record &record, ReadWriteMode mode)
 {
   Field begin_field;

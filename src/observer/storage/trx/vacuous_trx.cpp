@@ -34,6 +34,17 @@ RC VacuousTrx::insert_record(Table *table, Record &record) { return table->inser
 
 RC VacuousTrx::delete_record(Table *table, Record &record) { return table->delete_record(record); }
 
+RC VacuousTrx::update_record(Table *table, Record &old_record, Record &new_record)
+{
+    // VacuousTrx 不关心事务，直接调用表的物理删除和插入方法
+    // 这种实现方式与该文件中已有的 insert_record 和 delete_record 方法保持一致
+    RC rc = table->delete_record(old_record);
+    if (rc != RC::SUCCESS) {
+        return rc;
+    }
+    return table->insert_record(new_record);
+}
+
 RC VacuousTrx::visit_record(Table *table, Record &record, ReadWriteMode) { return RC::SUCCESS; }
 
 RC VacuousTrx::start_if_need() { return RC::SUCCESS; }

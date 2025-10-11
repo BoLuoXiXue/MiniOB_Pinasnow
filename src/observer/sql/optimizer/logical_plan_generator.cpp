@@ -355,63 +355,20 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
   return RC::SUCCESS;
 }
 
-// vvvvvvvvvv 这是需要修正的函数 vvvvvvvvvv
 RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   Table *table = update_stmt->table();
-  const ConditionFilter *filter = update_stmt->filter();
+  // 从 stmt 中直接获取已经绑定好的表达式树
+  unique_ptr<Expression> where_clause = update_stmt->release_where_clause(); 
 
   // 1. 创建 TableGet 算子以扫描表
   unique_ptr<LogicalOperator> current_op(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
 
   // 2. 如果有 WHERE 条件，创建 Predicate 算子
-  if (filter != nullptr) {
-    const auto* composite_filter = static_cast<const CompositeConditionFilter*>(filter);
-    vector<unique_ptr<Expression>> cmp_exprs;
-    for (int i = 0; i < composite_filter->filter_num(); ++i) {
-        const auto& cond = static_cast<const DefaultConditionFilter&>(composite_filter->filter(i));
-        const ConDesc& left_desc = cond.left();
-        const ConDesc& right_desc = cond.right();
-
-        // 2.1 构造左表达式
-        unique_ptr<Expression> left;
-        if (left_desc.is_attr) {
-          // 修正: 创建 FieldExpr 而不是 UnboundFieldExpr
-          const FieldMeta* field_meta = table->table_meta().find_field_by_offset(left_desc.attr_offset);
-          if (nullptr == field_meta) { return RC::INTERNAL; /* 字段未找到 */ }
-          Field field(table, field_meta);
-          left = make_unique<FieldExpr>(field);
-        } else {
-          left = make_unique<ValueExpr>(left_desc.value);
-        }
-        
-        // 2.2 构造右表达式
-        unique_ptr<Expression> right;
-        if (right_desc.is_attr) {
-          // 修正: 创建 FieldExpr 而不是 UnboundFieldExpr
-          const FieldMeta* field_meta = table->table_meta().find_field_by_offset(right_desc.attr_offset);
-          if (nullptr == field_meta) { return RC::INTERNAL; /* 字段未找到 */ }
-          Field field(table, field_meta);
-          right = make_unique<FieldExpr>(field);
-        } else {
-          right = make_unique<ValueExpr>(right_desc.value);
-        }
-
-        cmp_exprs.emplace_back(new ComparisonExpr(cond.comp_op(), std::move(left), std::move(right)));
-    }
-
-    unique_ptr<Expression> predicate_expr;
-    if (cmp_exprs.size() == 1) {
-      predicate_expr = std::move(cmp_exprs.front());
-    } else if (cmp_exprs.size() > 1) {
-      predicate_expr = make_unique<ConjunctionExpr>(ConjunctionExpr::Type::AND, cmp_exprs);
-    }
-
-    if (predicate_expr) {
-        auto predicate_op = make_unique<PredicateLogicalOperator>(std::move(predicate_expr));
-        predicate_op->add_child(std::move(current_op));
-        current_op = std::move(predicate_op);
-    }
+  if (where_clause != nullptr) {
+    auto predicate_op = make_unique<PredicateLogicalOperator>(std::move(where_clause));
+    predicate_op->add_child(std::move(current_op));
+    current_op = std::move(predicate_op);
   }
 
   // 3. 创建 Update 算子

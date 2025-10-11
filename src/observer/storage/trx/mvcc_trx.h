@@ -73,8 +73,9 @@ public:
 
   RC insert_record(Table *table, Record &record) override;
   RC delete_record(Table *table, Record &record) override;
-  RC update_record(Table *table, Record &old_record, Record &new_record) override { return RC::UNIMPLEMENTED; };
-
+  // vvvvvvvvvv 这是需要修改的地方 vvvvvvvvvv
+  RC update_record(Table *table, Record &old_record, Record &new_record) override;
+  // ^^^^^^^^^^ 只保留声明，移除 { return RC::UNIMPLEMENTED; } ^^^^^^^^^^
   /**
    * @brief 当访问到某条数据时，使用此函数来判断是否可见，或者是否有访问冲突
    *
