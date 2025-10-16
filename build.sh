@@ -143,12 +143,14 @@ function do_musl_init
     cd ${current_dir}
 }
 
+# Bash脚本中，后面定义的函数可以覆盖前面定义的同名函数
 function prepare_build_dir
 {
   TYPE=$1
   mkdir -p ${TOPDIR}/build_${TYPE}
   rm -f build
   echo "create soft link for build_${TYPE}, linked by directory named build"
+  # create a soft link for build_${TYPE}, named build
   ln -s build_${TYPE} build
   cd ${TOPDIR}/build_${TYPE}
 }
