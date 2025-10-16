@@ -1,5 +1,6 @@
 deps/3rd/*
 .vscode
+# but keep the launch and tasks files
 !.vscode/tasks.json
 !.vscode/launch.json
 .VSCodeCounter/*
