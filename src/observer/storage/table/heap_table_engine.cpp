@@ -379,3 +379,11 @@ RC HeapTableEngine::drop_physical_files()
 
   return rc;
 }
+
+RC HeapTableEngine::delete_all_index_entries(const Record &record)
+{
+  // 调用已有的私有辅助函数来删除所有索引条目。
+  // 第二个参数为 `false`，意味着即使某个索引中找不到对应的条目也不会报错，
+  // 这使得此操作对于逻辑删除更加健壮。
+  return delete_entry_of_indexes(record.data(), record.rid(), false);
+}

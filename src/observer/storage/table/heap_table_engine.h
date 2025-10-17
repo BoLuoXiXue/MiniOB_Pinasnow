@@ -49,9 +49,8 @@ public:
   // init_record_handler
   RC init() override;
 
-  // vvvvvvvv 在此处添加新函数 vvvvvvvv
-  RC     drop_physical_files() override;
-  // ^^^^^^^^ 在此处添加新函数 ^^^^^^^^
+  RC drop_physical_files() override;
+  RC delete_all_index_entries(const Record &record) override;
 
 private:
   RC insert_entry_of_indexes(const char *record, const RID &rid);

@@ -50,9 +50,7 @@ public:
   RC     open() override;
   RC     init() override { return RC::UNIMPLEMENTED; }
 
-  // vvvvvvvv 在此处添加新函数 vvvvvvvv
   RC     drop_physical_files() override;
-  // ^^^^^^^^ 在此处添加新函数 ^^^^^^^^
 
 private:
   Db              *db_;

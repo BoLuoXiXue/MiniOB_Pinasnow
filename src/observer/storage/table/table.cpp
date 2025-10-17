@@ -330,3 +330,11 @@ RC Table::drop_physical_files()
   
   return rc;
 }
+
+RC Table::delete_all_index_entries(const Record &record)
+{
+  if (engine_) {
+    return engine_->delete_all_index_entries(record);
+  }
+  return RC::UNSUPPORTED; // Or some other appropriate error
+}

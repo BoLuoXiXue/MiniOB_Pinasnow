@@ -136,16 +136,25 @@ RC MvccTrx::insert_record(Table *table, Record &record)
 
 RC MvccTrx::delete_record(Table *table, Record &record)
 {
+  // 核心修改 
+  // 步骤 1: 在执行任何操作前，首先删除该记录在所有索引中的条目。确保了索引与即将被逻辑删除的数据保持一致。
+  RC rc = table->delete_all_index_entries(record);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to delete index entries during logical delete. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 步骤 2: 执行逻辑删除，即更新记录在主表数据页上的版本信息。
   Field begin_field;
   Field end_field;
   trx_fields(table, begin_field, end_field);
 
   RC delete_result = RC::SUCCESS;
 
-  RC rc = table->visit_record(record.rid(), [this, table, &delete_result, &end_field](Record &inplace_record) -> bool {
-    RC rc = this->visit_record(table, inplace_record, ReadWriteMode::READ_WRITE);
-    if (OB_FAIL(rc)) {
-      delete_result = rc;
+  rc = table->visit_record(record.rid(), [this, table, &delete_result, &end_field](Record &inplace_record) -> bool {
+    RC rc_visit = this->visit_record(table, inplace_record, ReadWriteMode::READ_WRITE);
+    if (OB_FAIL(rc_visit)) {
+      delete_result = rc_visit;
       return false;
     }
 
@@ -154,15 +163,16 @@ RC MvccTrx::delete_record(Table *table, Record &record)
   });
 
   if (OB_FAIL(rc)) {
-    LOG_WARN("failed to visit record. rc=%s", strrc(rc));
+    LOG_WARN("failed to visit record for logical delete. rc=%s", strrc(rc));
     return rc;
   }
 
   if (OB_FAIL(delete_result)) {
-    LOG_TRACE("record is not visible. rid=%s, rc=%s", record.rid().to_string().c_str(), strrc(delete_result));
+    LOG_TRACE("record is not visible for logical delete. rid=%s, rc=%s", record.rid().to_string().c_str(), strrc(delete_result));
     return delete_result;
   }
 
+  // 步骤 3: 记录逻辑删除的日志
   rc = log_handler_.delete_record(trx_id_, table, record.rid());
   ASSERT(rc == RC::SUCCESS, "failed to append delete record log. trx id=%d, table id=%d, rid=%s, record len=%d, rc=%s",
       trx_id_, table->table_id(), record.rid().to_string().c_str(), record.len(), strrc(rc));

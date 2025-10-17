@@ -69,12 +69,15 @@ public:
    */
   RC open(Db *db, const char *meta_file, const char *base_dir);
 
-  // vvvvvvvv 在此处添加新函数 vvvvvvvv
   /**
    * @brief 删除与此表相关的所有物理文件（元数据、数据、索引等）
    */
   RC drop_physical_files();
-  // ^^^^^^^^ 在此处添加新函数 ^^^^^^^^
+
+  /**
+   * @brief 删除一条记录在所有索引中的条目
+   */
+  RC delete_all_index_entries(const Record &record);
 
   /**
    * @brief 根据给定的字段生成一个记录/行
