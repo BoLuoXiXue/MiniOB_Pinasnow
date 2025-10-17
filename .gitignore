@@ -1,5 +1,6 @@
 deps/3rd/*
-.vscode
+.vscode/*
+# but keep the launch and tasks files
 !.vscode/tasks.json
 !.vscode/launch.json
 .VSCodeCounter/*
@@ -7,7 +8,9 @@ docs/doxy/
 build/*
 build_*
 cmake-build-*/*
-build
+# build ，意味着 Git 不会进入该目录检查，因此 ! 规则也就永远不会生效，和 build/* 不同。
+# build
+!build/start_server.sh
 .cache/*
 .DS_Store
 .idea
