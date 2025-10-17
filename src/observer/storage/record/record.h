@@ -213,7 +213,7 @@ public:
     return RC::SUCCESS;
   }
 
-  RC set_field(int field_offset, int field_len, char *data)
+  RC set_field(int field_offset, int field_len, const char *data, int data_len)
   {
     if (!owner_) {
       LOG_ERROR("cannot set field when record does not own the memory");
@@ -224,7 +224,18 @@ public:
       return RC::INVALID_ARGUMENT;
     }
 
-    memcpy(data_ + field_offset, data, field_len);
+    // 1. 计算真正需要拷贝的长度，取 字段定义长度 和 新数据实际长度 的较小值
+    int copy_len = std::min(field_len, data_len);
+    
+    // 2. 执行安全的拷贝
+    memcpy(data_ + field_offset, data, copy_len);
+
+    // 3. (关键) 如果字段是定长的，且新数据比字段短，用'\0'填充剩余部分
+    //    这可以清除旧数据残留，保证数据清洁
+    if (copy_len < field_len) {
+      memset(data_ + field_offset + copy_len, 0, field_len - copy_len);
+    }
+    
     return RC::SUCCESS;
   }
 

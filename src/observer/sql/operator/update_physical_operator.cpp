@@ -65,7 +65,11 @@ RC UpdatePhysicalOperator::next()
     }
 
     // 在新 Record 的副本中修改指定字段的值
-    rc = new_record.set_field(updated_field_->offset(), updated_field_->len(), new_value_.data());
+    rc = new_record.set_field(updated_field_->offset(), 
+                              updated_field_->len(), 
+                              new_value_.data(), 
+                              new_value_.length());
+                              
     if (RC::SUCCESS != rc) {
       LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
       return rc;
