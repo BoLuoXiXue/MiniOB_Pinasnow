@@ -9,27 +9,27 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details. */
 
 #include "common/lang/comparator.h"
+#include "common/lang/sstream.h"
+#include "common/lang/iomanip.h"
 #include "common/log/log.h"
 #include "common/type/date_type.h"
 #include "common/value.h"
 #include "common/time/datetime.h"
-#include "common/lang/iomanip.h"
-#include "common/lang/sstream.h"
 
 int DateType::compare(const Value &left, const Value &right) const
 {
   ASSERT(left.attr_type() == AttrType::DATES && right.attr_type() == AttrType::DATES, "invalid type");
-  return common::compare_string(
-      (void *)left.value_.pointer_value_, left.length_, (void *)right.value_.pointer_value_, right.length_);
+  return common::compare_int((void *)&left.value_.int_value_, (void *)&right.value_.int_value_);
 }
 
-RC DateType ::set_value_from_str(Value &val, const string &data) const
+RC DateType::set_value_from_str(Value &val, const string &data) const
 {
-  int year,month,day;
+  int year, month, day;
   if (sscanf(data.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
     return RC::INVALID_DATE_FORMAT;
   }
-  if(is_invalid_date(year, month, day)) {
+
+  if (common::is_invalid_date(year, month, day)) {
     return RC::INVALID_DATE_FORMAT;
   }
 
@@ -47,13 +47,11 @@ RC DateType::cast_to(const Value &val, AttrType type, Value &result) const
 
 int DateType::cast_cost(AttrType type)
 {
-
   if (type == AttrType::DATES) {
     return 0;
   }
   return INT32_MAX;
 }
-
 
 RC DateType::to_string(const Value &val, string &result) const
 {
@@ -64,30 +62,4 @@ RC DateType::to_string(const Value &val, string &result) const
   ss << year << "-" << setfill('0') << setw(2) << month << "-" << setw(2) << day;
   result = ss.str();
   return RC::SUCCESS;
-}
-
-bool DateType::is_invalid_date(int year, int month, int day) const {
-
-  if(year < 1900 || year > 9999) {
-    return true;
-  }
-
-  if (month < 1 || month > 12) {
-    return true;
-  }
-  if (day < 1)
-    return true;
-
-  int max_day =31;
-  if (month == 4 ||month == 6 || month == 9 || month == 11) {
-    max_day =30;
-  } else if (month == 2) {
-    // leap year
-    if ((0 == year % 400) || ((0 != year % 100) && 0 == year % 4)) {
-      max_day =29;
-    } else {
-      max_day =28;
-    }
-  }
-  return day > max_day;
 }

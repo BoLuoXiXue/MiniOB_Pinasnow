@@ -32,7 +32,6 @@ public:
 
   int cast_cost(AttrType type) override;
 
-  bool is_invalid_date(int year, int month, int day) const;
 
   RC to_string(const Value &val, string &result) const override;
 };

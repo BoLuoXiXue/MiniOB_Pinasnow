@@ -167,9 +167,8 @@ void Value::set_date(int year, int month, int day)
   reset();
   attr_type_ = AttrType::DATES;
   // 简单存储为整数 YYYYMMDD
-  int date_value = year * 10000 + month * 100 + day;
-  value_.int_value_ = date_value;
-  length_ = sizeof(date_value);
+  value_.int_value_ = year * 10000 + month * 100 + day;
+  length_ = sizeof(int);
 }
 
 void Value::set_date(int val)
