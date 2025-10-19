@@ -13,7 +13,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/date_type.h"
 #include "common/value.h"
 #include "common/time/datetime.h"
-#include <iomanip>
+#include "common/lang/iomanip.h"
+#include "common/lang/sstream.h"
 
 int DateType::compare(const Value &left, const Value &right) const
 {
@@ -46,22 +47,21 @@ RC DateType::cast_to(const Value &val, AttrType type, Value &result) const
 
 int DateType::cast_cost(AttrType type)
 {
-  if (type == AttrType::CHARS) {
-    return 0;
-  }
+
   if (type == AttrType::DATES) {
-    return 1;
+    return 0;
   }
   return INT32_MAX;
 }
 
+
 RC DateType::to_string(const Value &val, string &result) const
 {
-  int year = val.value_.int_value_ / 10000;
-  int month = (val.value_.int_value_ % 10000) / 100;
-  int day = val.value_.int_value_ % 100;
+  int          year  = val.value_.int_value_ / 10000;
+  int          month = val.value_.int_value_ % 10000 / 100;
+  int          day   = val.value_.int_value_ % 100;
   stringstream ss;
-  ss << year << "-" << std::setfill('0') << std::setw(2) << month << "-" << std::setfill('0') << std::setw(2) << day;
+  ss << year << "-" << setfill('0') << setw(2) << month << "-" << setw(2) << day;
   result = ss.str();
   return RC::SUCCESS;
 }
