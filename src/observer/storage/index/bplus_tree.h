@@ -695,6 +695,15 @@ public:
    */
   RC close();
 
+  /**
+   * @brief 释放当前扫描器持有的所有页面闩锁
+   * @details 这将允许其他操作（如更新）获取写锁，但也会导致扫描器失去当前位置，无法继续扫描。
+   */
+  void release_latches() {
+    mtr_.latch_memo().release();
+    current_frame_ = nullptr;
+  }
+  
 private:
   /**
    * 如果key的类型是CHARS, 扩展或缩减user_key的大小刚好是schema中定义的大小

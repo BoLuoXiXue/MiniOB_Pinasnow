@@ -63,8 +63,14 @@ RC IndexScanPhysicalOperator::next()
   RC  rc = RC::SUCCESS;
 
   bool filter_result = false;
-  while (RC::SUCCESS == (rc = index_scanner_->next_entry(&rid))) {
-    rc = table_->get_record(rid, current_record_);
+  // while (RC::SUCCESS == (rc = index_scanner_->next_entry(&rid))) {
+  //   rc = table_->get_record(rid, current_record_);
+  while (RC::SUCCESS == (rc = index_scanner_->next_entry(&rid))) { // 1. 扫描索引并获取RID，此时持有B+树叶子页的读锁
+
+    RID rid_copy = rid; // 2. 拷贝RID，因为释放锁后可能会影响原RID的内存
+    index_scanner_->release_latches(); // 3. 关键步骤：通过基类接口调用，释放所有页闩锁
+
+    rc = table_->get_record(rid_copy, current_record_); // 4. 现在没有任何锁了，可以安全地去获取记录
     if (OB_FAIL(rc)) {
       LOG_TRACE("failed to get record. rid=%s, rc=%s", rid.to_string().c_str(), strrc(rc));
       return rc;

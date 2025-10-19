@@ -683,8 +683,9 @@ RC RecordFileHandler::delete_record(const RID *rid)
 RC RecordFileHandler::get_record(const RID &rid, Record &record)
 {
   unique_ptr<RecordPageHandler> page_handler(RecordPageHandler::create(storage_format_));
-
-  RC rc = page_handler->init(*disk_buffer_pool_, *log_handler_, rid.page_num, ReadWriteMode::READ_WRITE);
+  // 修改ReadWriteMode::READ_WRITE 为 READ_ONLY。
+  // IndexScan 在获取行数据时只会申请读锁，再次申请读锁是可重入的，不会产生冲突。
+  RC rc = page_handler->init(*disk_buffer_pool_, *log_handler_, rid.page_num, ReadWriteMode::READ_ONLY);
   if (OB_FAIL(rc)) {
     LOG_ERROR("Failed to init record page handler.page number=%d", rid.page_num);
     return rc;

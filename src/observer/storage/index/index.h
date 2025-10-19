@@ -111,5 +111,11 @@ public:
    * 如果没有更多的元素，返回RECORD_EOF
    */
   virtual RC next_entry(RID *rid) = 0;
+
+  /**
+   * @brief 释放当前扫描器持有的所有页面闩锁
+   */
+  virtual void release_latches() {}
+  
   virtual RC destroy()            = 0;
 };

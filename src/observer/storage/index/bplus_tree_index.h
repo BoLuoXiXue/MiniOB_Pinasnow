@@ -64,6 +64,8 @@ public:
   RC open(const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len,
       bool right_inclusive);
 
+  void release_latches() override { tree_scanner_.release_latches(); }
+
 private:
   BplusTreeScanner tree_scanner_;
 };
