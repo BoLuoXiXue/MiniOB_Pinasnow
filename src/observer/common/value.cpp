@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 //
 
 #include "common/value.h"
+
 #include "common/lang/comparator.h"
 #include "common/lang/exception.h"
 #include "common/lang/sstream.h"
@@ -28,6 +29,7 @@ Value::Value(bool val) { set_boolean(val); }
 Value::Value(const char *s, int len /*= 0*/) { set_string(s, len); }
 
 Value::Value(const string_t& s) { set_string(s.data(), s.size()); }
+
 
 Value::Value(const Value &other)
 {
@@ -114,8 +116,7 @@ void Value::set_data(char *data, int length)
     case AttrType::CHARS: {
       set_string(data, length);
     } break;
-    case AttrType::INTS:
-    case AttrType::DATES: {
+    case AttrType::INTS: {
       value_.int_value_ = *(int *)data;
       length_           = length;
     } break;
@@ -143,8 +144,13 @@ void Value::set_int(int val, AttrType type)
 
 void Value::set_int(int val)
 {
+  // reset();
+  // attr_type_        = AttrType::INTS;
+  // value_.int_value_ = val;
+  // length_           = sizeof(val);
+  // 调用新的重载函数，并明确类型为INTS
   set_int(val, AttrType::INTS);
-}
+ }
 
 void Value::set_float(float val)
 {
@@ -192,6 +198,7 @@ void Value::set_empty_string(int len)
   length_               = len;
   memset(value_.pointer_value_, 0, len);
   value_.pointer_value_[len] = '\0';
+  
 }
 
 void Value::set_value(const Value &value)
@@ -199,9 +206,6 @@ void Value::set_value(const Value &value)
   switch (value.attr_type_) {
     case AttrType::INTS: {
       set_int(value.get_int());
-    } break;
-    case AttrType::DATES: {
-      set_int(value.get_int(), AttrType::DATES);
     } break;
     case AttrType::FLOATS: {
       set_float(value.get_float());
@@ -233,20 +237,10 @@ char *Value::data() const
   switch (attr_type_) {
     case AttrType::CHARS: {
       return value_.pointer_value_;
-    }
-    case AttrType::DATES:
-    case AttrType::INTS: {
-      return (char *)&value_.int_value_;
-    }
-    case AttrType::FLOATS: {
-        return (char *)&value_.float_value_;
-    }
-    case AttrType::BOOLEANS: {
-        return (char *)&value_.bool_value_;
-    }
+    } break;
     default: {
       return (char *)&value_;
-    }
+    } break;
   }
 }
 
@@ -274,7 +268,6 @@ int Value::get_int() const
         return 0;
       }
     }
-    case AttrType::DATES:
     case AttrType::INTS: {
       return value_.int_value_;
     }
@@ -303,8 +296,7 @@ float Value::get_float() const
         return 0.0;
       }
     } break;
-    case AttrType::INTS:
-    case AttrType::DATES: {
+    case AttrType::INTS: {
       return float(value_.int_value_);
     } break;
     case AttrType::FLOATS: {
@@ -350,8 +342,7 @@ bool Value::get_boolean() const
         return value_.pointer_value_ != nullptr;
       }
     } break;
-    case AttrType::INTS:
-    case AttrType::DATES: {
+    case AttrType::INTS: {
       return value_.int_value_ != 0;
     } break;
     case AttrType::FLOATS: {
