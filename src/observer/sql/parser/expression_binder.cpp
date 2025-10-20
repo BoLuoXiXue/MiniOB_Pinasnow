@@ -266,6 +266,12 @@ RC ExpressionBinder::bind_comparison_expression(
     right_expr.reset(right.release());
   }
 
+  rc = coerce_comparison_types(left_expr, right_expr);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("Failed to coerce types for comparison expression");
+    return rc;
+  }
+
   bound_expressions.emplace_back(std::move(expr));
   return RC::SUCCESS;
 }
@@ -446,4 +452,53 @@ RC ExpressionBinder::bind_aggregate_expression(
 
   bound_expressions.emplace_back(std::move(aggregate_expr));
   return RC::SUCCESS;
+}
+
+RC ExpressionBinder::coerce_comparison_types(
+    unique_ptr<Expression> &left, unique_ptr<Expression> &right)
+{
+    if (left->value_type() == right->value_type()) {
+        return RC::SUCCESS;
+    }
+
+    RC rc = RC::SUCCESS;
+    int left_to_right_cost = DataType::type_instance(left->value_type())->cast_cost(right->value_type());
+    int right_to_left_cost = DataType::type_instance(right->value_type())->cast_cost(left->value_type());
+
+    if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {
+        // 将左侧表达式转换为右侧类型
+        auto cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
+        // 优化：如果被转换的是一个字面量，立即计算出结果，避免在执行时重复转换
+        if (cast_expr->child()->type() == ExprType::VALUE) {
+            Value casted_val;
+            casted_val.set_type(right->value_type()); // 为 cast_to 提供目标类型
+            if (OB_SUCC(Value::cast_to(static_cast<ValueExpr*>(cast_expr->child().get())->get_value(), right->value_type(), casted_val))) {
+                left = make_unique<ValueExpr>(casted_val);
+            } else {
+                left = std::move(cast_expr); // 如果立即计算失败，则保留 CastExpr 节点
+            }
+        } else {
+            left = std::move(cast_expr);
+        }
+    } else if (right_to_left_cost < left_to_right_cost && right_to_left_cost != INT32_MAX) {
+        // 将右侧表达式转换为左侧类型
+        auto cast_expr = make_unique<CastExpr>(std::move(right), left->value_type());
+        if (cast_expr->child()->type() == ExprType::VALUE) {
+            Value casted_val;
+            casted_val.set_type(left->value_type());
+            if (OB_SUCC(Value::cast_to(static_cast<ValueExpr*>(cast_expr->child().get())->get_value(), left->value_type(), casted_val))) {
+                right = make_unique<ValueExpr>(casted_val);
+            } else {
+                right = std::move(cast_expr);
+            }
+        } else {
+            right = std::move(cast_expr);
+        }
+    } else {
+        rc = RC::UNSUPPORTED;
+        LOG_WARN("unsupported implicit cast between %s and %s", 
+                 attr_type_to_string(left->value_type()), 
+                 attr_type_to_string(right->value_type()));
+    }
+    return rc;
 }
