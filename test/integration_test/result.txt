@@ -1,0 +1,624 @@
+2025-10-16 23:31:10.440 [DEBUG] >>> read config from file: conf.ini <<< configuration_reader [__parse@config_reader.py:26] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.440 [INFO ] >>> start test: task_id=default,git_repo=https://github.com/oceanbase/miniob,branch=main,commit_id=,test_suite=MiniOB <<< libminiob_test [_test@libminiob_test.py:145] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.555 [INFO ] >>> recreate base dir: /tmp/miniob/miniob_test/players <<< libminiob_test [__cleanup@libminiob_test.py:107] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.555 [DEBUG] >>> read config from file: conf.ini <<< configuration_reader [__parse@config_reader.py:26] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [DEBUG] >>> read config from file: conf.ini <<< configuration_reader [__parse@config_reader.py:26] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [DEBUG] >>> read config from file: conf.ini <<< configuration_reader [__parse@config_reader.py:26] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [INFO ] >>> test config is {'test_case_dir': '/miniob-2025/test/integration_test/test_cases/MiniOB/python', 'test_case_type': 'python', 'game_test_dir': '/miniob-2025/test/integration_test', 'test_user': 'hahei', 'source_dir': '/miniob-2025/test/integration_test/../..', 'build_dir': '/tmp/miniob/miniob_test/players/build', 'use_ccache': False, 'cmake_args': ["-DCMAKE_COMMON_FLAGS='-w -fmax-errors=1'"], 'make_args': ['-j1'], 'test_cases': None, 'observer_path': '/tmp/miniob/miniob_test/players/build/bin/observer', 'db_data_dir': '/tmp/miniob/miniob_test/players/data', 'db_config': '/miniob-2025/test/integration_test/../../etc/observer.ini', 'server_port': -1, 'use_unix_socket': True, 'debug': False, 'core_path': None, 'mysql_enabled': True, 'mysql_host': '127.0.0.1', 'mysql_port': 3306, 'mysql_unix_socket': '/tmp/mysql.sock', 'mysql_user': 'root', 'mysql_password': '123456', 'mysql_db': 'miniob_test_default_player'} <<< libminiob_test [execute@test_executor.py:767] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [INFO ] >>> load test cases from file: /miniob-2025/test/integration_test/test_cases/MiniOB/python/drop_table.py <<< TestUtil [load_file@test_util.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [DEBUG] >>> got a test case: drop-table <<< TestUtil [add_test_case@test_util.py:83] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.556 [INFO ] >>> load test cases from file: /miniob-2025/test/integration_test/test_cases/MiniOB/python/basic.py <<< TestUtil [load_file@test_util.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [DEBUG] >>> got a test case: basic <<< TestUtil [add_test_case@test_util.py:83] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [INFO ] >>> load test cases from file: /miniob-2025/test/integration_test/test_cases/MiniOB/python/update.py <<< TestUtil [load_file@test_util.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [DEBUG] >>> got a test case: update <<< TestUtil [add_test_case@test_util.py:83] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [INFO ] >>> load test cases from file: /miniob-2025/test/integration_test/test_cases/MiniOB/python/date.py <<< TestUtil [load_file@test_util.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [DEBUG] >>> got a test case: date <<< TestUtil [add_test_case@test_util.py:83] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.557 [INFO ] >>> load test cases from file: /miniob-2025/test/integration_test/test_cases/MiniOB/python/aggregation_func.py <<< TestUtil [load_file@test_util.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [DEBUG] >>> got a test case: aggregation-func <<< TestUtil [add_test_case@test_util.py:83] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [INFO ] >>> call the test init routine <<< libminiob_test [init@test_initiator.py:26] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [INFO ] >>> compile begin <<< libminiob_test [compile@test_initiator.py:42] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [INFO ] >>> does not use ccache <<< libminiob_test [compile@test_initiator.py:68] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [INFO ] >>> cmake commands: [hahei] cmake -B /tmp/miniob/miniob_test/players/build --log-level=WARNING -DCMAKE_COMMON_FLAGS='-w -fmax-errors=1' /miniob-2025/test/integration_test/../.. <<< mycompile [run_cmake@mycompile.py:47] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:10.558 [DEBUG] >>> running command: 'cmake -B /tmp/miniob/miniob_test/players/build --log-level=WARNING -DCMAKE_COMMON_FLAGS='-w -fmax-errors=1' /miniob-2025/test/integration_test/../..' in cwd=/miniob-2025/test/integration_test <<< myshell [run_shell_command@myshell.py:31] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:11.077 [INFO ] >>> cmake done: builddir=/tmp/miniob/miniob_test/players/build <<< mycompile [run_cmake@mycompile.py:54] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:11.077 [INFO ] >>> make begin <<< libminiob_test [compile@test_initiator.py:75] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:11.077 [INFO ] >>> make commands: [hahei] make --silent -C /tmp/miniob/miniob_test/players/build -j1 <<< mycompile [run_make@mycompile.py:66] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:31:11.077 [DEBUG] >>> running command: 'make --silent -C /tmp/miniob/miniob_test/players/build -j1' in cwd=/miniob-2025/test/integration_test <<< myshell [run_shell_command@myshell.py:31] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> compile done <<< mycompile [run_make@mycompile.py:75] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> compile cost 297465.637 ms <<< mycompile [run_make@mycompile.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> compile done <<< libminiob_test [compile@test_initiator.py:80] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> test init done <<< libminiob_test [init@test_initiator.py:28] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> got 5 cases to test: aggregation-func,basic,date,drop-table,update <<< libminiob_test [execute@test_executor.py:772] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> test case aggregation-func start <<< libminiob_test [execute@test_executor.py:469] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.543 [INFO ] >>> start server with trx_model=None <<< libminiob_test [__start_server@test_executor.py:642] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.544 [INFO ] >>> miniob-server inited <<< libminiob_test [init_server@miniob_server.py:89] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.544 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.544 [DEBUG] >>> use '/miniob-2025/test/integration_test' as observer work path <<< libminiob_test [start_server@miniob_server.py:142] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.544 [INFO ] >>> observer command: /tmp/miniob/miniob_test/players/build/bin/observer -f /miniob-2025/test/integration_test/../../etc/observer.ini -s /tmp/miniob/miniob_test/players/data/miniob.sock -P plain <<< libminiob_test [start_server@miniob_server.py:187] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.546 [INFO ] >>> start subprocess with pid=157748 <<< libminiob_test [start_server@miniob_server.py:197] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:08.747 [DEBUG] >>> Failed to connect to server. err=2:No such file or directory <<< libminiob_test [__check_unix_socket_server@miniob_server.py:256] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.248 [INFO ] >>> miniob-server started in 0.704346 seconds <<< libminiob_test [start_server@miniob_server.py:208] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.249 [INFO ] >>> time limit: 10.000000 <<< libminiob_test.miniob-client [__init__@miniob_client.py:44] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.249 [INFO ] >>> init mysql adaptor. config=host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< libminiob_test [init_mysql_adaptor_if_need@test_executor.py:747] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.258 [INFO ] >>> connect to mysql server success: host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< mysql_executor [connect@mysql_executor.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.277 [DEBUG] >>> execute mysql: drop database if exists `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.279 [DEBUG] >>> execute mysql: create database `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.280 [DEBUG] >>> execute mysql: use `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.280 [INFO ] >>> instruction group: init data start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.280 [INFO ] >>> instruction start: command:runtime_sql,data:CREATE TABLE aggregation_func(id int, num int, price float, addr char(4)); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.280 [DEBUG] >>> send command to server(size=75) 'CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.284 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.284 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.284 [DEBUG] >>> execute miniob sql [CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.294 [DEBUG] >>> execute mysql: CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.294 [INFO ] >>> instruction end: request=command:runtime_sql,data:CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=CREATE TABLE aggregation_func(id int, num int, price float, addr char(4));,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.294 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc'); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.294 [DEBUG] >>> send command to server(size=58) 'INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.296 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.296 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.296 [DEBUG] >>> execute miniob sql [INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.297 [DEBUG] >>> execute mysql: INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.297 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO aggregation_func VALUES (1, 18, 10.0, 'abc');,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.297 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc'); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.297 [DEBUG] >>> send command to server(size=58) 'INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.298 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.298 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.298 [DEBUG] >>> execute miniob sql [INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.300 [DEBUG] >>> execute mysql: INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.300 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO aggregation_func VALUES (2, 15, 20.0, 'abc');,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.300 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def'); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.300 [DEBUG] >>> send command to server(size=58) 'INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.301 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.301 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.301 [DEBUG] >>> execute miniob sql [INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [DEBUG] >>> execute mysql: INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO aggregation_func VALUES (3, 12, 30.0, 'def');,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei'); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [DEBUG] >>> send command to server(size=58) 'INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.302 [DEBUG] >>> execute miniob sql [INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.304 [DEBUG] >>> execute mysql: INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.304 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO aggregation_func VALUES (4, 15, 30.0, 'dei');,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.304 [INFO ] >>> instruction group: count start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.304 [INFO ] >>> instruction start: command:runtime_sql,data:SELECT count(*) FROM aggregation_func; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.304 [DEBUG] >>> send command to server(size=39) 'SELECT count(*) FROM aggregation_func;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.307 [INFO ] >>> Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR) <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:94] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [ERROR] >>> Failed to send message to server: 'Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:144] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [INFO ] >>> got user exception failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR). <<< libminiob_test [execute@test_executor.py:495] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [INFO ] >>> Traceback (most recent call last):
+  File "/miniob-2025/test/integration_test/test_executor.py", line 493, in execute
+    result = self.execute_instruction(instruction)
+  File "/miniob-2025/test/integration_test/test_executor.py", line 624, in execute_instruction
+    return instruction_executor.execute(instruction, self)
+  File "/miniob-2025/test/integration_test/test_executor.py", line 264, in execute
+    raise TestUserException(f'failed to receive response from observer. reason={str(data)}')
+test_exception.TestUserException: failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)
+ <<< libminiob_test [execute@test_executor.py:496] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [INFO ] >>> cannot find core file. path=None, pattern=core <<< libminiob_test [coredump_info@miniob_server.py:297] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [INFO ] >>> instruction end: request=command:runtime_sql,data:SELECT count(*) FROM aggregation_func;,timeout_seconds=-1,expected_response=messages=[], case_failed=True, result=instruction:request=command:runtime_sql,data:SELECT count(*) FROM aggregation_func;,timeout_seconds=-1,expected_response=messages=[],response:messages=['failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.308 [INFO ] >>> instruction execute failed: request=command:runtime_sql,data:SELECT count(*) FROM aggregation_func;,timeout_seconds=-1,expected_response=messages=[], result=instruction:request=command:runtime_sql,data:SELECT count(*) FROM aggregation_func;,timeout_seconds=-1,expected_response=messages=[],response:messages=['failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)'] <<< libminiob_test [execute@test_executor.py:518] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.321 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.321 [INFO ] >>> test case aggregation-func done, cost=0.778s <<< libminiob_test [execute@test_executor.py:557] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [INFO ] >>> test case basic start <<< libminiob_test [execute@test_executor.py:469] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [INFO ] >>> start server with trx_model=None <<< libminiob_test [__start_server@test_executor.py:642] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [INFO ] >>> miniob-server inited <<< libminiob_test [init_server@miniob_server.py:89] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [DEBUG] >>> use '/miniob-2025/test/integration_test' as observer work path <<< libminiob_test [start_server@miniob_server.py:142] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.322 [INFO ] >>> observer command: /tmp/miniob/miniob_test/players/build/bin/observer -f /miniob-2025/test/integration_test/../../etc/observer.ini -s /tmp/miniob/miniob_test/players/data/miniob.sock -P plain <<< libminiob_test [start_server@miniob_server.py:187] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.324 [INFO ] >>> start subprocess with pid=157752 <<< libminiob_test [start_server@miniob_server.py:197] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.524 [INFO ] >>> miniob-server started in 0.202563 seconds <<< libminiob_test [start_server@miniob_server.py:208] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.525 [INFO ] >>> time limit: 10.000000 <<< libminiob_test.miniob-client [__init__@miniob_client.py:44] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.525 [INFO ] >>> init mysql adaptor. config=host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< libminiob_test [init_mysql_adaptor_if_need@test_executor.py:747] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.527 [INFO ] >>> connect to mysql server success: host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< mysql_executor [connect@mysql_executor.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.537 [DEBUG] >>> execute mysql: drop database if exists `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.539 [DEBUG] >>> execute mysql: create database `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.539 [DEBUG] >>> execute mysql: use `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.539 [INFO ] >>> instruction group: create table start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.539 [INFO ] >>> instruction start: command:runtime_sql,data:create table t_basic(id int, age int, name char(4), score float); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.539 [DEBUG] >>> send command to server(size=66) 'create table t_basic(id int, age int, name char(4), score float);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.543 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.543 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.543 [DEBUG] >>> execute miniob sql [create table t_basic(id int, age int, name char(4), score float);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.551 [DEBUG] >>> execute mysql: create table t_basic(id int, age int, name char(4), score float);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.551 [INFO ] >>> instruction end: request=command:runtime_sql,data:create table t_basic(id int, age int, name char(4), score float);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:create table t_basic(id int, age int, name char(4), score float);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=create table t_basic(id int, age int, name char(4), score float);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.551 [INFO ] >>> instruction group: init data start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.551 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(1,1, 'a', 1.0); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.551 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(1,1, 'a', 1.0);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.553 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.553 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.553 [DEBUG] >>> execute miniob sql [insert into t_basic values(1,1, 'a', 1.0);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.555 [DEBUG] >>> execute mysql: insert into t_basic values(1,1, 'a', 1.0);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.555 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(1,1, 'a', 1.0);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(1,1, 'a', 1.0);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(1,1, 'a', 1.0);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.555 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(2,2, 'b', 2.0); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.555 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(2,2, 'b', 2.0);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.556 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.556 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.556 [DEBUG] >>> execute miniob sql [insert into t_basic values(2,2, 'b', 2.0);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.557 [DEBUG] >>> execute mysql: insert into t_basic values(2,2, 'b', 2.0);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.557 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(2,2, 'b', 2.0);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(2,2, 'b', 2.0);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(2,2, 'b', 2.0);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.557 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(4,4, 'c', 3.0); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.557 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(4,4, 'c', 3.0);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.558 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.558 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.558 [DEBUG] >>> execute miniob sql [insert into t_basic values(4,4, 'c', 3.0);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.559 [DEBUG] >>> execute mysql: insert into t_basic values(4,4, 'c', 3.0);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.559 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(4,4, 'c', 3.0);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(4,4, 'c', 3.0);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(4,4, 'c', 3.0);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.559 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(3,3, 'd', 4.0); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.559 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(3,3, 'd', 4.0);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.560 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.560 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.560 [DEBUG] >>> execute miniob sql [insert into t_basic values(3,3, 'd', 4.0);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.561 [DEBUG] >>> execute mysql: insert into t_basic values(3,3, 'd', 4.0);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.561 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(3,3, 'd', 4.0);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(3,3, 'd', 4.0);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(3,3, 'd', 4.0);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.561 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(5,5, 'e', 5.5); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.561 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(5,5, 'e', 5.5);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.562 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.562 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.562 [DEBUG] >>> execute miniob sql [insert into t_basic values(5,5, 'e', 5.5);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [DEBUG] >>> execute mysql: insert into t_basic values(5,5, 'e', 5.5);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(5,5, 'e', 5.5);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(5,5, 'e', 5.5);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(5,5, 'e', 5.5);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(6,6, 'f', 6.6); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(6,6, 'f', 6.6);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.563 [DEBUG] >>> execute miniob sql [insert into t_basic values(6,6, 'f', 6.6);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.564 [DEBUG] >>> execute mysql: insert into t_basic values(6,6, 'f', 6.6);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.564 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(6,6, 'f', 6.6);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(6,6, 'f', 6.6);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(6,6, 'f', 6.6);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.564 [INFO ] >>> instruction start: command:runtime_sql,data:insert into t_basic values(7,7, 'g', 7.7); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.564 [DEBUG] >>> send command to server(size=43) 'insert into t_basic values(7,7, 'g', 7.7);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.565 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.565 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.565 [DEBUG] >>> execute miniob sql [insert into t_basic values(7,7, 'g', 7.7);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.565 [DEBUG] >>> execute mysql: insert into t_basic values(7,7, 'g', 7.7);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.566 [INFO ] >>> instruction end: request=command:runtime_sql,data:insert into t_basic values(7,7, 'g', 7.7);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:insert into t_basic values(7,7, 'g', 7.7);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=insert into t_basic values(7,7, 'g', 7.7);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.566 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.566 [DEBUG] >>> send command to server(size=23) 'select * from t_basic;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [DEBUG] >>> receive from server[size=129]: 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+3 | 3 | d | 4
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+3 | 3 | d | 4
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [DEBUG] >>> execute miniob sql [select * from t_basic;] with result [id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+3 | 3 | d | 4
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [DEBUG] >>> execute mysql: select * from t_basic;, rows=((1, 1, 'a', 1.0), (2, 2, 'b', 2.0), (4, 4, 'c', 3.0), (3, 3, 'd', 4.0), (5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '3 | 3 | d | 4', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '3 | 3 | d | 4', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [INFO ] >>> instruction group: basic delete start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [INFO ] >>> instruction start: command:runtime_sql,data:delete from t_basic where id=3; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.567 [DEBUG] >>> send command to server(size=32) 'delete from t_basic where id=3;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.569 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.569 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.569 [DEBUG] >>> execute miniob sql [delete from t_basic where id=3;] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.570 [DEBUG] >>> execute mysql: delete from t_basic where id=3;, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [INFO ] >>> instruction end: request=command:runtime_sql,data:delete from t_basic where id=3;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:delete from t_basic where id=3;,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=delete from t_basic where id=3;,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [DEBUG] >>> send command to server(size=23) 'select * from t_basic;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [DEBUG] >>> receive from server[size=115]: 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.571 [DEBUG] >>> execute miniob sql [select * from t_basic;] with result [id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.572 [DEBUG] >>> execute mysql: select * from t_basic;, rows=((1, 1, 'a', 1.0), (2, 2, 'b', 2.0), (4, 4, 'c', 3.0), (5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.572 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.572 [INFO ] >>> instruction group: basic select start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.572 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic where id=1; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.572 [DEBUG] >>> send command to server(size=34) 'select * from t_basic where id=1;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [DEBUG] >>> receive from server[size=39]: 'id | age | name | score
+1 | 1 | a | 1
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [DEBUG] >>> execute miniob sql [select * from t_basic where id=1;] with result [id | age | name | score
+1 | 1 | a | 1
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [DEBUG] >>> execute mysql: select * from t_basic where id=1;, rows=((1, 1, 'a', 1.0),) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic where id=1;,timeout_seconds=-1,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:select * from t_basic where id=1;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1'],sql=select * from t_basic where id=1;,expected_response=messages=['1 | 1 | a | 1'],response:messages=['1 | 1 | a | 1'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic where id>=5; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.573 [DEBUG] >>> send command to server(size=35) 'select * from t_basic where id>=5;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.574 [DEBUG] >>> receive from server[size=73]: 'id | age | name | score
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.574 [DEBUG] >>> receive result from server 'id | age | name | score
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.574 [DEBUG] >>> execute miniob sql [select * from t_basic where id>=5;] with result [id | age | name | score
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.575 [DEBUG] >>> execute mysql: select * from t_basic where id>=5;, rows=((5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.575 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic where id>=5;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select * from t_basic where id>=5;,timeout_seconds=30,expected_response=messages=['5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.575 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic where age>1 and age<3; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.575 [DEBUG] >>> send command to server(size=45) 'select * from t_basic where age>1 and age<3;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [DEBUG] >>> receive from server[size=39]: 'id | age | name | score
+2 | 2 | b | 2
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [DEBUG] >>> receive result from server 'id | age | name | score
+2 | 2 | b | 2
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [DEBUG] >>> execute miniob sql [select * from t_basic where age>1 and age<3;] with result [id | age | name | score
+2 | 2 | b | 2
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [DEBUG] >>> execute mysql: select * from t_basic where age>1 and age<3;, rows=((2, 2, 'b', 2.0),) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic where age>1 and age<3;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select * from t_basic where age>1 and age<3;,timeout_seconds=30,expected_response=messages=['2 | 2 | b | 2'],response:messages=['2 | 2 | b | 2'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic where t_basic.id=1 and t_basic.age=1; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.576 [DEBUG] >>> send command to server(size=60) 'select * from t_basic where t_basic.id=1 and t_basic.age=1;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [DEBUG] >>> receive from server[size=39]: 'id | age | name | score
+1 | 1 | a | 1
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [DEBUG] >>> execute miniob sql [select * from t_basic where t_basic.id=1 and t_basic.age=1;] with result [id | age | name | score
+1 | 1 | a | 1
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [DEBUG] >>> execute mysql: select * from t_basic where t_basic.id=1 and t_basic.age=1;, rows=((1, 1, 'a', 1.0),) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic where t_basic.id=1 and t_basic.age=1;,timeout_seconds=-1,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:select * from t_basic where t_basic.id=1 and t_basic.age=1;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1'],sql=select * from t_basic where t_basic.id=1 and t_basic.age=1;,expected_response=messages=['1 | 1 | a | 1'],response:messages=['1 | 1 | a | 1'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic where id=1 and age=1; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.577 [DEBUG] >>> send command to server(size=44) 'select * from t_basic where id=1 and age=1;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.578 [DEBUG] >>> receive from server[size=39]: 'id | age | name | score
+1 | 1 | a | 1
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.578 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.578 [DEBUG] >>> execute miniob sql [select * from t_basic where id=1 and age=1;] with result [id | age | name | score
+1 | 1 | a | 1
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.579 [DEBUG] >>> execute mysql: select * from t_basic where id=1 and age=1;, rows=((1, 1, 'a', 1.0),) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.579 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic where id=1 and age=1;,timeout_seconds=-1,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:select * from t_basic where id=1 and age=1;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1'],sql=select * from t_basic where id=1 and age=1;,expected_response=messages=['1 | 1 | a | 1'],response:messages=['1 | 1 | a | 1'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.579 [INFO ] >>> instruction start: command:runtime_sql,data:select id, age, name, score from t_basic; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.579 [DEBUG] >>> send command to server(size=42) 'select id, age, name, score from t_basic;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [DEBUG] >>> receive from server[size=115]: 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [DEBUG] >>> execute miniob sql [select id, age, name, score from t_basic;] with result [id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [DEBUG] >>> execute mysql: select id, age, name, score from t_basic;, rows=((1, 1, 'a', 1.0), (2, 2, 'b', 2.0), (4, 4, 'c', 3.0), (5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [INFO ] >>> instruction end: request=command:runtime_sql,data:select id, age, name, score from t_basic;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select id, age, name, score from t_basic;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [INFO ] >>> instruction start: command:runtime_sql,data:select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.580 [DEBUG] >>> send command to server(size=74) 'select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.581 [DEBUG] >>> receive from server[size=115]: 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.581 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.581 [DEBUG] >>> execute miniob sql [select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic;] with result [id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.581 [DEBUG] >>> execute mysql: select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic;, rows=((1, 1, 'a', 1.0), (2, 2, 'b', 2.0), (4, 4, 'c', 3.0), (5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.581 [INFO ] >>> instruction end: request=command:runtime_sql,data:select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select t_basic.id, t_basic.age, t_basic.name, t_basic.score from t_basic;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.582 [INFO ] >>> instruction group: create index start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.582 [INFO ] >>> instruction start: command:runtime_sql,data:create index i_id on t_basic (id); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.582 [DEBUG] >>> send command to server(size=35) 'create index i_id on t_basic (id);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.588 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.588 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.588 [DEBUG] >>> execute miniob sql [create index i_id on t_basic (id);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.598 [DEBUG] >>> execute mysql: create index i_id on t_basic (id);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.598 [INFO ] >>> instruction end: request=command:runtime_sql,data:create index i_id on t_basic (id);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:create index i_id on t_basic (id);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=create index i_id on t_basic (id);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.598 [INFO ] >>> instruction start: command:runtime_sql,data:select * from t_basic; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.598 [DEBUG] >>> send command to server(size=23) 'select * from t_basic;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.600 [DEBUG] >>> receive from server[size=115]: 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.600 [DEBUG] >>> receive result from server 'id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.600 [DEBUG] >>> execute miniob sql [select * from t_basic;] with result [id | age | name | score
+1 | 1 | a | 1
+2 | 2 | b | 2
+4 | 4 | c | 3
+5 | 5 | e | 5.5
+6 | 6 | f | 6.6
+7 | 7 | g | 7.7
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.600 [DEBUG] >>> execute mysql: select * from t_basic;, rows=((1, 1, 'a', 1.0), (2, 2, 'b', 2.0), (4, 4, 'c', 3.0), (5, 5, 'e', 5.5), (6, 6, 'f', 6.6), (7, 7, 'g', 7.7)) <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.600 [INFO ] >>> instruction end: request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:runtime_sql,data:select * from t_basic;,timeout_seconds=30,expected_response=messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'],response:messages=['1 | 1 | a | 1', '2 | 2 | b | 2', '4 | 4 | c | 3', '5 | 5 | e | 5.5', '6 | 6 | f | 6.6', '7 | 7 | g | 7.7'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.868 [INFO ] >>> process has been killed: psutil.Process(pid=157752, name='observer', status='terminated', exitcode=0, started='23:36:08') <<< libminiob_test [stop_all_servers@miniob_server.py:115] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.869 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.869 [INFO ] >>> test case basic done, cost=0.548s <<< libminiob_test [execute@test_executor.py:557] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [INFO ] >>> test case date start <<< libminiob_test [execute@test_executor.py:469] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [INFO ] >>> start server with trx_model=None <<< libminiob_test [__start_server@test_executor.py:642] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [INFO ] >>> miniob-server inited <<< libminiob_test [init_server@miniob_server.py:89] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [DEBUG] >>> use '/miniob-2025/test/integration_test' as observer work path <<< libminiob_test [start_server@miniob_server.py:142] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.870 [INFO ] >>> observer command: /tmp/miniob/miniob_test/players/build/bin/observer -f /miniob-2025/test/integration_test/../../etc/observer.ini -s /tmp/miniob/miniob_test/players/data/miniob.sock -P plain <<< libminiob_test [start_server@miniob_server.py:187] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:09.874 [INFO ] >>> start subprocess with pid=157773 <<< libminiob_test [start_server@miniob_server.py:197] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.075 [INFO ] >>> miniob-server started in 0.204601 seconds <<< libminiob_test [start_server@miniob_server.py:208] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.075 [INFO ] >>> time limit: 10.000000 <<< libminiob_test.miniob-client [__init__@miniob_client.py:44] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.076 [INFO ] >>> init mysql adaptor. config=host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< libminiob_test [init_mysql_adaptor_if_need@test_executor.py:747] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.078 [INFO ] >>> connect to mysql server success: host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< mysql_executor [connect@mysql_executor.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.092 [DEBUG] >>> execute mysql: drop database if exists `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.094 [DEBUG] >>> execute mysql: create database `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.094 [DEBUG] >>> execute mysql: use `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.094 [INFO ] >>> instruction group: init data start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.094 [INFO ] >>> instruction start: command:runtime_sql,data:CREATE TABLE date_table(id int, u_date date); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.094 [DEBUG] >>> send command to server(size=46) 'CREATE TABLE date_table(id int, u_date date);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.095 [DEBUG] >>> receive from server[size=34]: 'SQL_SYNTAX > Failed to parse sql
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.095 [DEBUG] >>> receive result from server 'SQL_SYNTAX > Failed to parse sql
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.095 [DEBUG] >>> execute miniob sql [CREATE TABLE date_table(id int, u_date date);] with result [SQL_SYNTAX > Failed to parse sql
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.106 [DEBUG] >>> execute mysql: CREATE TABLE date_table(id int, u_date date);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.106 [INFO ] >>> instruction end: request=command:runtime_sql,data:CREATE TABLE date_table(id int, u_date date);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:CREATE TABLE date_table(id int, u_date date);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=CREATE TABLE date_table(id int, u_date date);,expected_response=messages=['SUCCESS'],response:messages=['SQL_SYNTAX > Failed to parse sql'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.106 [INFO ] >>> instruction execute failed: request=command:runtime_sql,data:CREATE TABLE date_table(id int, u_date date);,timeout_seconds=30,expected_response=messages=[], result=instruction:request=command:sql,data:CREATE TABLE date_table(id int, u_date date);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=CREATE TABLE date_table(id int, u_date date);,expected_response=messages=['SUCCESS'],response:messages=['SQL_SYNTAX > Failed to parse sql'] <<< libminiob_test [execute@test_executor.py:522] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.374 [INFO ] >>> process has been killed: psutil.Process(pid=157773, name='observer', status='terminated', exitcode=0, started='23:36:08') <<< libminiob_test [stop_all_servers@miniob_server.py:115] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.376 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.376 [INFO ] >>> test case date done, cost=0.506s <<< libminiob_test [execute@test_executor.py:557] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.376 [INFO ] >>> test case drop-table start <<< libminiob_test [execute@test_executor.py:469] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.376 [INFO ] >>> start server with trx_model=None <<< libminiob_test [__start_server@test_executor.py:642] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.377 [INFO ] >>> miniob-server inited <<< libminiob_test [init_server@miniob_server.py:89] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.377 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.377 [DEBUG] >>> use '/miniob-2025/test/integration_test' as observer work path <<< libminiob_test [start_server@miniob_server.py:142] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.377 [INFO ] >>> observer command: /tmp/miniob/miniob_test/players/build/bin/observer -f /miniob-2025/test/integration_test/../../etc/observer.ini -s /tmp/miniob/miniob_test/players/data/miniob.sock -P plain <<< libminiob_test [start_server@miniob_server.py:187] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.382 [INFO ] >>> start subprocess with pid=157779 <<< libminiob_test [start_server@miniob_server.py:197] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.584 [INFO ] >>> miniob-server started in 0.206573 seconds <<< libminiob_test [start_server@miniob_server.py:208] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.584 [INFO ] >>> time limit: 10.000000 <<< libminiob_test.miniob-client [__init__@miniob_client.py:44] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.585 [INFO ] >>> init mysql adaptor. config=host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< libminiob_test [init_mysql_adaptor_if_need@test_executor.py:747] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.588 [INFO ] >>> connect to mysql server success: host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< mysql_executor [connect@mysql_executor.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.609 [DEBUG] >>> execute mysql: drop database if exists `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.613 [DEBUG] >>> execute mysql: create database `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.613 [DEBUG] >>> execute mysql: use `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.613 [INFO ] >>> instruction group: drop empty table start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.614 [INFO ] >>> instruction start: command:runtime_sql,data:create table Drop_table_1(id int); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.614 [DEBUG] >>> send command to server(size=35) 'create table Drop_table_1(id int);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.619 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.619 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.619 [DEBUG] >>> execute miniob sql [create table Drop_table_1(id int);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [DEBUG] >>> execute mysql: create table Drop_table_1(id int);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [INFO ] >>> instruction end: request=command:runtime_sql,data:create table Drop_table_1(id int);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:create table Drop_table_1(id int);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=create table Drop_table_1(id int);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [INFO ] >>> instruction start: command:runtime_sql,data:drop table Drop_table_1; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [DEBUG] >>> send command to server(size=25) 'drop table Drop_table_1;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [DEBUG] >>> receive from server[size=9]: 'FAILURE
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [DEBUG] >>> receive result from server 'FAILURE
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.631 [DEBUG] >>> execute miniob sql [drop table Drop_table_1;] with result [FAILURE
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.638 [DEBUG] >>> execute mysql: drop table Drop_table_1;, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.638 [INFO ] >>> instruction end: request=command:runtime_sql,data:drop table Drop_table_1;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:drop table Drop_table_1;,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=drop table Drop_table_1;,expected_response=messages=['SUCCESS'],response:messages=['FAILURE'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.638 [INFO ] >>> instruction execute failed: request=command:runtime_sql,data:drop table Drop_table_1;,timeout_seconds=30,expected_response=messages=[], result=instruction:request=command:sql,data:drop table Drop_table_1;,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=drop table Drop_table_1;,expected_response=messages=['SUCCESS'],response:messages=['FAILURE'] <<< libminiob_test [execute@test_executor.py:522] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.903 [INFO ] >>> process has been killed: psutil.Process(pid=157779, name='observer', status='terminated', exitcode=0, started='23:36:09') <<< libminiob_test [stop_all_servers@miniob_server.py:115] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.904 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.905 [INFO ] >>> test case drop-table done, cost=0.528s <<< libminiob_test [execute@test_executor.py:557] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.905 [INFO ] >>> test case update start <<< libminiob_test [execute@test_executor.py:469] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.905 [INFO ] >>> start server with trx_model=None <<< libminiob_test [__start_server@test_executor.py:642] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.905 [INFO ] >>> miniob-server inited <<< libminiob_test [init_server@miniob_server.py:89] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.905 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.906 [DEBUG] >>> use '/miniob-2025/test/integration_test' as observer work path <<< libminiob_test [start_server@miniob_server.py:142] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.906 [INFO ] >>> observer command: /tmp/miniob/miniob_test/players/build/bin/observer -f /miniob-2025/test/integration_test/../../etc/observer.ini -s /tmp/miniob/miniob_test/players/data/miniob.sock -P plain <<< libminiob_test [start_server@miniob_server.py:187] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:10.909 [INFO ] >>> start subprocess with pid=157785 <<< libminiob_test [start_server@miniob_server.py:197] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.110 [INFO ] >>> miniob-server started in 0.204171 seconds <<< libminiob_test [start_server@miniob_server.py:208] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.110 [INFO ] >>> time limit: 10.000000 <<< libminiob_test.miniob-client [__init__@miniob_client.py:44] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.110 [INFO ] >>> init mysql adaptor. config=host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< libminiob_test [init_mysql_adaptor_if_need@test_executor.py:747] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.113 [INFO ] >>> connect to mysql server success: host:127.0.0.1, port:3306, unix_socket:/tmp/mysql.sock, user:root, password:123456, database:miniob_test_default_player <<< mysql_executor [connect@mysql_executor.py:76] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.119 [DEBUG] >>> execute mysql: drop database if exists `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.122 [DEBUG] >>> execute mysql: create database `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.122 [DEBUG] >>> execute mysql: use `miniob_test_default_player`, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.122 [INFO ] >>> instruction group: init data start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.122 [INFO ] >>> instruction start: command:runtime_sql,data:CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.122 [DEBUG] >>> send command to server(size=73) 'CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.127 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.127 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.127 [DEBUG] >>> execute miniob sql [CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.137 [DEBUG] >>> execute mysql: CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.137 [INFO ] >>> instruction end: request=command:runtime_sql,data:CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=CREATE TABLE Update_table_1(id int, t_name char(4), col1 int, col2 int);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.137 [INFO ] >>> instruction start: command:runtime_sql,data:CREATE INDEX index_id on Update_table_1(id); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.137 [DEBUG] >>> send command to server(size=45) 'CREATE INDEX index_id on Update_table_1(id);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.141 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.141 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.141 [DEBUG] >>> execute miniob sql [CREATE INDEX index_id on Update_table_1(id);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.148 [DEBUG] >>> execute mysql: CREATE INDEX index_id on Update_table_1(id);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.149 [INFO ] >>> instruction end: request=command:runtime_sql,data:CREATE INDEX index_id on Update_table_1(id);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:CREATE INDEX index_id on Update_table_1(id);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=CREATE INDEX index_id on Update_table_1(id);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.149 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.149 [DEBUG] >>> send command to server(size=51) 'INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.151 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.151 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.151 [DEBUG] >>> execute miniob sql [INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.152 [DEBUG] >>> execute mysql: INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.152 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO Update_table_1 VALUES (1, 'N1', 1, 1);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.152 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.152 [DEBUG] >>> send command to server(size=51) 'INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.154 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.154 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.154 [DEBUG] >>> execute miniob sql [INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.155 [DEBUG] >>> execute mysql: INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.155 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO Update_table_1 VALUES (2, 'N2', 2, 2);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.155 [INFO ] >>> instruction start: command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3); <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.155 [DEBUG] >>> send command to server(size=51) 'INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.156 [DEBUG] >>> receive from server[size=9]: 'SUCCESS
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.156 [DEBUG] >>> receive result from server 'SUCCESS
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.156 [DEBUG] >>> execute miniob sql [INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);] with result [SUCCESS
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.157 [DEBUG] >>> execute mysql: INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.157 [INFO ] >>> instruction end: request=command:runtime_sql,data:INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=INSERT INTO Update_table_1 VALUES (3, 'N3', 3, 3);,expected_response=messages=['SUCCESS'],response:messages=['SUCCESS'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.157 [INFO ] >>> instruction group: update one row start ... <<< libminiob_test [execute@test_executor.py:486] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.157 [INFO ] >>> instruction start: command:runtime_sql,data:UPDATE Update_table_1 SET t_name='N01' WHERE id=1; <<< libminiob_test [execute@test_executor.py:491] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.157 [DEBUG] >>> send command to server(size=51) 'UPDATE Update_table_1 SET t_name='N01' WHERE id=1;' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:139] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.158 [DEBUG] >>> receive from server[size=9]: 'FAILURE
+ ' <<< libminiob_test.miniob-client [__recv_response@miniob_client.py:110] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.158 [DEBUG] >>> receive result from server 'FAILURE
+' <<< libminiob_test.miniob-client [run_sql@miniob_client.py:141] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.158 [DEBUG] >>> execute miniob sql [UPDATE Update_table_1 SET t_name='N01' WHERE id=1;] with result [FAILURE
+] <<< Executor [execute@test_executor.py:266] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.160 [DEBUG] >>> execute mysql: UPDATE Update_table_1 SET t_name='N01' WHERE id=1;, rows=() <<< mysql_executor [execute@mysql_executor.py:88] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.160 [INFO ] >>> instruction end: request=command:runtime_sql,data:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,timeout_seconds=30,expected_response=messages=[], case_failed=False, result=instruction:request=command:sql,data:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,expected_response=messages=['SUCCESS'],response:messages=['FAILURE'] <<< libminiob_test [execute@test_executor.py:511] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.160 [INFO ] >>> instruction execute failed: request=command:runtime_sql,data:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,timeout_seconds=30,expected_response=messages=[], result=instruction:request=command:sql,data:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,timeout_seconds=30,expected_response=messages=['SUCCESS'],sql=UPDATE Update_table_1 SET t_name='N01' WHERE id=1;,expected_response=messages=['SUCCESS'],response:messages=['FAILURE'] <<< libminiob_test [execute@test_executor.py:522] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.506 [INFO ] >>> process has been killed: psutil.Process(pid=157785, name='observer', status='terminated', exitcode=1, started='23:36:09') <<< libminiob_test [stop_all_servers@miniob_server.py:115] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.506 [INFO ] >>> miniob-server cleaned <<< libminiob_test [clean@miniob_server.py:248] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.507 [INFO ] >>> test case update done, cost=0.602s <<< libminiob_test [execute@test_executor.py:557] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.507 [INFO ] >>> miniob test done. result=case:aggregation-func, user_exception:failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR), passed: False, result_groups:[{name:init data},{name:count, results:SELECT count(*) FROM aggregation_func;
++ failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)}],
+case:basic, passed: True, result_groups:[{name:create table},{name:init data},{name:basic delete},{name:basic select},{name:create index}],case:date, passed: False, result_groups:[{name:init data, results:CREATE TABLE date_table(id int, u_date date);
+- SUCCESS
++ SQL_SYNTAX > Failed to parse sql}],
+case:drop-table, passed: False, result_groups:[{name:drop empty table, results:create table Drop_table_1(id int);
+drop table Drop_table_1;
+- SUCCESS
++ FAILURE}],case:update, passed: False, result_groups:[{name:init data},{name:update one row, results:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;
+- SUCCESS
++ FAILURE}] <<< libminiob_test [_test@libminiob_test.py:164] [MainThread] P:153796 T:135802344710144
+2025-10-16 23:36:11.507 [INFO ] >>> result = rc=0:success,outputs=,errors=,body=task_id=default,return_code=0,
+               branch=main,commit_id=,
+               message=,case_result=case:aggregation-func, user_exception:failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR), passed: False, result_groups:[{name:init data},{name:count, results:SELECT count(*) FROM aggregation_func;
++ failed to receive response from observer. reason=Failed to receive from server. poll return POLLHUP=16 or POLLERR=str(event & select.POLLERR)}],case:basic, passed: True, result_groups:[{name:create table},{name:init data},{name:basic delete},{name:basic select},{name:create index}],case:date, passed: False, result_groups:[{name:init data, results:CREATE TABLE date_table(id int, u_date date);
+- SUCCESS
++ SQL_SYNTAX > Failed to parse sql}],case:drop-table, passed: False, result_groups:[{name:drop empty table, results:create table Drop_table_1(id int);
+drop table Drop_table_1;
+- SUCCESS
++ FAILURE}],case:update, passed: False, result_groups:[{name:init data},{name:update one row, results:UPDATE Update_table_1 SET t_name='N01' WHERE id=1;
+- SUCCESS
++ FAILURE}]
+             <<< libminiob_test [<module>@libminiob_test.py:317] [MainThread] P:153796 T:135802344710144

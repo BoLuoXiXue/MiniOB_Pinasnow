@@ -147,7 +147,7 @@ class TestEnvConfiguration:
         return self.__config.get(self.__section_name, 'test_case_type', 'python')
 
     def compile_make_args(self):
-        args = self.__config.get(self.__section_name, 'make_args', default='-j1', reparse=True)
+        args = self.__config.get(self.__section_name, 'make_args', default='-j6', reparse=True)
         return myutil.remove_empty_strings(args.split(';'))
 
     def compile_cmake_args(self):

@@ -8,6 +8,13 @@ echo "THIRD_PARTY_INSTALL_PREFIX is ${THIRD_PARTY_INSTALL_PREFIX:=$TOPDIR/deps/3
 
 # 第一个参数指示 CMAKE 生成编译数据库 compile_commands.json，包含项目中每个文件的编译命令
 CMAKE_COMMAND="cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 --log-level=STATUS"
+# 可选项：
+# 1、使编译出的程序支持并发：
+# CMAKE_COMMAND="$CMAKE_COMMAND -DCONCURRENCY=ON"
+# 2、在最外层 CMakeLists.txt 中默认开启 ASAN 支持
+# 其余选项参考 CMakeLists.txt 中的选项定义
+
+
 CMAKE_COMMAND_THIRD_PARTY="$CMAKE_COMMAND -DCMAKE_INSTALL_PREFIX=$THIRD_PARTY_INSTALL_PREFIX"
 CMAKE_COMMAND_MINIOB="$CMAKE_COMMAND"
 
@@ -147,6 +154,7 @@ function do_musl_init
 function prepare_build_dir
 {
   TYPE=$1
+  # -p 选项表示如果目录不存在则创建它，存在则不报错
   mkdir -p ${TOPDIR}/build_${TYPE}
   rm -f build
   echo "create soft link for build_${TYPE}, linked by directory named build"
