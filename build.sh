@@ -6,6 +6,7 @@ TOPDIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 BUILD_SH=$TOPDIR/build.sh
 echo "THIRD_PARTY_INSTALL_PREFIX is ${THIRD_PARTY_INSTALL_PREFIX:=$TOPDIR/deps/3rd/usr/local}"
 
+# 第一个参数指示 CMAKE 生成编译数据库 compile_commands.json，包含项目中每个文件的编译命令
 CMAKE_COMMAND="cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 --log-level=STATUS"
 CMAKE_COMMAND_THIRD_PARTY="$CMAKE_COMMAND -DCMAKE_INSTALL_PREFIX=$THIRD_PARTY_INSTALL_PREFIX"
 CMAKE_COMMAND_MINIOB="$CMAKE_COMMAND"
@@ -42,6 +43,7 @@ function parse_args
 {
   make_start=false
   for arg in "${ALL_ARGS[@]}"; do
+  # 以 --make 作为分隔符，前面的参数作为 cmake 的参数（BUILD_ARGS），后面的参数作为 make 的参数（MAKE_ARGS）
     if [[ "$arg" == "--make" ]]
     then
       make_start=true
@@ -58,6 +60,7 @@ function parse_args
 # try call command make, if use give --make in command line.
 function try_make
 {
+  # 这里有错误，MAKE 初始化为 “make”，所以条件永远为真
   if [[ $MAKE != false ]]
   then
     # use single thread `make` if concurrent building failed
@@ -74,7 +77,9 @@ function prepare_build_dir
 
 function do_init
 {
+  # 根据 .gitmodules 初始化子模块，克隆子模块仓库到指定路径并将其切换到指定的提交版本
   git submodule update --init || return
+  # 切换子模块版本，正是这里的两次切换导致 git 追踪到子模块的变更
   git -C "deps/3rd/libevent" checkout 112421c8fa4840acd73502f2ab6a674fc025de37 || return
   # git submodule update --remote "deps/3rd/libevent" || return
   git -C "deps/3rd/jsoncpp" checkout 1.9.6 || return
@@ -138,12 +143,14 @@ function do_musl_init
     cd ${current_dir}
 }
 
+# Bash脚本中，后面定义的函数可以覆盖前面定义的同名函数
 function prepare_build_dir
 {
   TYPE=$1
   mkdir -p ${TOPDIR}/build_${TYPE}
   rm -f build
   echo "create soft link for build_${TYPE}, linked by directory named build"
+  # create a soft link for build_${TYPE}, named build
   ln -s build_${TYPE} build
   cd ${TOPDIR}/build_${TYPE}
 }
@@ -165,10 +172,12 @@ function do_clean
 function build {
   # 默认参数是 debug
   if [ -z "${BUILD_ARGS[0]}" ]; then
+  # set 是 bash 内置命令，用于设置位置参数，这里将第一个位置参数设置为 debug
     set -- "debug"  # 如果没有参数，则设置默认值
   else
     set -- "${BUILD_ARGS[@]}"  # 否则使用 BUILD_ARGS 的第一个参数
   fi
+  # 使用之前设置的位置参数 $1
   local build_type_lower=$(echo "$1" | tr '[:upper:]' '[:lower:]')  # 转换为小写
   echo "Build type: $build_type_lower"  # 输出构建类型
 
