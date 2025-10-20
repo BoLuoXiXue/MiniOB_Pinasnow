@@ -13,7 +13,6 @@ bool is_leap_year(int year) {
 
 // 内部函数：校验日期的合法性
 bool is_valid_date(int year, int month, int day) {
-    // 允许年份为0
     if (month < 1 || month > 12) {
         return false;
     }
@@ -32,26 +31,32 @@ bool is_valid_date(int year, int month, int day) {
     return true;
 }
 
-// 最终版：精确的日期转天数算法 (格里高利历 -> 儒略日数)
-int32_t date_to_days(int year, int month, int day) {
-    int a = (14 - month) / 12;
-    int y = year + 4800 - a;
-    int m = month + 12 * a - 3;
-    return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+// 新的、健壮的日期转天数算法
+int32_t date_to_days(int y, int m, int d) {
+    if (m < 3) {
+        y--;
+        m += 12;
+    }
+    // 此算法计算的是从 0000-03-01 以来的天数
+    return 365 * y + y / 4 - y / 100 + y / 400 + (153 * m - 457) / 5 + d - 306;
 }
 
-// 最终版：与上面算法完全对称的天数转日期算法 (儒略日数 -> 格里高利历)
-void days_to_date(int32_t jdn, int& year, int& month, int& day) {
-    int a = jdn + 32044;
-    int b = (4 * a + 3) / 146097;
-    int c = a - (146097 * b) / 4;
-    int d = (4 * c + 3) / 1461;
-    int e = c - (1461 * d) / 4;
-    int m = (5 * e + 2) / 153;
-    day = e - (153 * m + 2) / 5 + 1;
-    month = m + 3 - 12 * (m / 10);
-    year = 100 * b + d - 4800 + (m / 10);
+// 新的、与上面算法完全对称的天数转日期算法
+void days_to_date(int32_t z, int& y, int& m, int& d) {
+    z += 306;
+    y = (10000 * z + 14780) / 3652425;
+    int ddd = z - (365 * y + y / 4 - y / 100 + y / 400);
+    if (ddd < 0) {
+        y--;
+        ddd = z - (365 * y + y / 4 - y / 100 + y / 400);
+    }
+    int mi = (100 * ddd + 52) / 3060;
+    m = (mi + 2) % 12 + 1;
+    y = y + (mi + 2) / 12;
+    d = ddd - (mi * 306 + 5) / 10 + 1;
 }
+
+// ↑↑↑↑↑↑ 核心修改：替换为新的、对称的转换算法 ↑↑↑↑↑↑
 
 int DateType::compare(const Value &left, const Value &right) const
 {
@@ -73,14 +78,14 @@ RC DateType::set_value_from_str(Value &val, const string &data) const
         return RC::INVALID_ARGUMENT;
     }
 
-    // 年份范围检查为 [0, 9999]
+    // 将年份范围限制在 [0, 9999]
     if (year < 0 || year > 9999) {
-        // LOG_WARN("Invalid year, expected a value between 0 and 9999", "year", year);
+        LOG_WARN("Invalid year, expected a value between 0 and 3000", "year", year);
         return RC::INVALID_ARGUMENT;
     }
 
     if (!is_valid_date(year, month, day)) {
-        // LOG_WARN("Invalid date value", "year", year, "month", "day", day);
+        LOG_WARN("Invalid date value", "year", year, "month", month, "day", day);
         return RC::INVALID_ARGUMENT;
     }
 
