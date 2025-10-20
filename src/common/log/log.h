@@ -215,6 +215,7 @@ extern Log *g_log;
         (int32_t)__LINE__);                                                \
   }
 
+// 使用 do { } while(0) 确保宏在任何地方都能像一个单条语句一样安全地使用。
 #define LOG_OUTPUT(level, fmt, ...)                                    \
   do {                                                                 \
     using namespace common;                                            \
