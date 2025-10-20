@@ -31,32 +31,27 @@ bool is_valid_date(int year, int month, int day) {
     return true;
 }
 
-// 新的、健壮的日期转天数算法
-int32_t date_to_days(int y, int m, int d) {
-    if (m < 3) {
-        y--;
-        m += 12;
+// 为了跨平台和避免2038问题，我们将日期转换为从公元0年1月1日开始的天数
+// 注意：这是一个简化的儒略日计数，仅用于内部存储和比较
+int32_t date_to_days(int year, int month, int day) {
+    if (month < 3) {
+        year--;
+        month += 12;
     }
-    // 此算法计算的是从 0000-03-01 以来的天数
-    return 365 * y + y / 4 - y / 100 + y / 400 + (153 * m - 457) / 5 + d - 306;
+    return 365 * year + year / 4 - year / 100 + year / 400 + (153 * month - 457) / 5 + day - 306;
 }
 
-// 新的、与上面算法完全对称的天数转日期算法
-void days_to_date(int32_t z, int& y, int& m, int& d) {
-    z += 306;
-    y = (10000 * z + 14780) / 3652425;
-    int ddd = z - (365 * y + y / 4 - y / 100 + y / 400);
-    if (ddd < 0) {
-        y--;
-        ddd = z - (365 * y + y / 4 - y / 100 + y / 400);
-    }
-    int mi = (100 * ddd + 52) / 3060;
-    m = (mi + 2) % 12 + 1;
-    y = y + (mi + 2) / 12;
-    d = ddd - (mi * 306 + 5) / 10 + 1;
+void days_to_date(int32_t total_days, int& year, int& month, int& day) {
+    int a = total_days + 306;
+    int b = (4 * a + 3) / 146097;
+    int c = a - (146097 * b) / 4;
+    int d = (4 * c + 3) / 1461;
+    int e = c - (1461 * d) / 4;
+    int m = (5 * e + 2) / 153;
+    day = e - (153 * m + 2) / 5;
+    month = m < 10 ? m + 3 : m - 9;
+    year = b * 100 + d + (month <= 2);
 }
-
-// ↑↑↑↑↑↑ 核心修改：替换为新的、对称的转换算法 ↑↑↑↑↑↑
 
 int DateType::compare(const Value &left, const Value &right) const
 {
@@ -73,14 +68,15 @@ RC DateType::set_value_from_str(Value &val, const string &data) const
 {
     int year, month, day;
 
+    // 使用 sscanf 来灵活解析 YYYY-M-D, YYYY-MM-DD 等格式
+    // 它会读取三个整数，并确保它们之间是用 '-' 分隔的
     if (sscanf(data.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
         LOG_WARN("Invalid date format, expect YYYY-MM-DD", "date_string", data.c_str());
         return RC::INVALID_ARGUMENT;
     }
-
-    // 将年份范围限制在 [0, 9999]
+    
     if (year < 0 || year > 9999) {
-        LOG_WARN("Invalid year, expected a value between 0 and 3000", "year", year);
+        LOG_WARN("Invalid year format, a four-digit year is expected", "year", year);
         return RC::INVALID_ARGUMENT;
     }
 
@@ -89,6 +85,7 @@ RC DateType::set_value_from_str(Value &val, const string &data) const
         return RC::INVALID_ARGUMENT;
     }
 
+    // 内部使用一个整数存储从某个基准日期开始的天数，以避免2038问题
     val.set_int(date_to_days(year, month, day), AttrType::DATES);
 
     return RC::SUCCESS;
@@ -102,6 +99,7 @@ RC DateType::to_string(const Value &val, string &result) const
     days_to_date(total_days, year, month, day);
 
     std::ostringstream ss;
+    // 输出时统一格式化为两位日月
     ss << std::setfill('0') << std::setw(4) << year << "-"
        << std::setfill('0') << std::setw(2) << month << "-"
        << std::setfill('0') << std::setw(2) << day;
