@@ -9,6 +9,7 @@ MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 See the Mulan PSL v2 for more details. */
 
 #include "sql/executor/set_variable_executor.h"
+#include "common/type/attr_type.h"
 
 RC SetVariableExecutor::execute(SQLStageEvent *sql_event)
 {
@@ -67,7 +68,7 @@ RC SetVariableExecutor::var_value_to_boolean(const Value &var_value, bool &bool_
       bool_value = var_value.get_int() != 0;
     } else if (var_value.attr_type() == AttrType::FLOATS) {
       bool_value = var_value.get_float() != 0.0;
-    } else if (var_value.attr_type() == AttrType::CHARS) {
+    } else if (is_string_type(var_value.attr_type())) {
 
       string true_strings[] = {"true", "on", "yes", "t", "1"};
 
@@ -96,7 +97,7 @@ RC SetVariableExecutor::get_execution_mode(const Value &var_value, ExecutionMode
 {
     RC rc = RC::SUCCESS;
   
-    if (var_value.attr_type() == AttrType::CHARS) {
+    if (is_string_type(var_value.attr_type())) {
       if (strcasecmp(var_value.get_string().c_str(), "TUPLE_ITERATOR") == 0) {
         execution_mode = ExecutionMode::TUPLE_ITERATOR;
       } else if (strcasecmp(var_value.get_string().c_str(), "CHUNK_ITERATOR") == 0) {

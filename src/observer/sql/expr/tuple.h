@@ -15,6 +15,9 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include "common/log/log.h"
+#include "common/type/lob_ref.h"
+#include "common/lang/vector.h"
+#include "storage/record/lob_handler.h"
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple_cell.h"
 #include "sql/parser/parse.h"
@@ -172,6 +175,7 @@ public:
   void set_schema(const Table *table, const vector<FieldMeta> *fields)
   {
     table_ = table;
+    lob_handler_ = (table != nullptr) ? table->lob_handler() : nullptr;
     // fix:join当中会多次调用右表的open,open当中会调用set_scheme，从而导致tuple当中会存储
     // 很多无意义的field和value，因此需要先clear掉
     for (FieldExpr *spec : speces_) {
@@ -196,8 +200,40 @@ public:
     FieldExpr       *field_expr = speces_[index];
     const FieldMeta *field_meta = field_expr->field().meta();
     cell.reset();
+    const char *field_data = this->record_->data() + field_meta->offset();
+
+    if (field_meta->type() == AttrType::TEXTS) {
+      if (lob_handler_ == nullptr) {
+        LOG_WARN("lob handler is not initialized when reading text field. table=%s",
+            table_ != nullptr ? table_->name() : "unknown");
+        return RC::INTERNAL;
+      }
+
+      const LobRef &lob_ref = *reinterpret_cast<const LobRef *>(field_data);
+      if (!lob_ref_valid(lob_ref) || lob_ref.length == 0) {
+        cell.set_text("", 0);
+        return RC::SUCCESS;
+      }
+
+      if (lob_ref.length > TEXT_MAX_LENGTH) {
+        LOG_WARN("text lob length is invalid. length=%u", lob_ref.length);
+        return RC::INTERNAL;
+      }
+
+      vector<char> buffer;
+      buffer.resize(lob_ref.length);
+      RC rc = lob_handler_->get_data(lob_ref.offset, lob_ref.length, buffer.data());
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to read lob data. offset=%ld length=%u rc=%d", lob_ref.offset, lob_ref.length, rc);
+        return rc;
+      }
+
+      cell.set_text(buffer.data(), static_cast<int>(buffer.size()));
+      return RC::SUCCESS;
+    }
+
     cell.set_type(field_meta->type());
-    cell.set_data(this->record_->data() + field_meta->offset(), field_meta->len());
+    cell.set_data(const_cast<char *>(field_data), field_meta->len());
     return RC::SUCCESS;
   }
 
@@ -243,8 +279,9 @@ public:
   const Record &record() const { return *record_; }
 
 private:
-  Record             *record_ = nullptr;
-  const Table        *table_  = nullptr;
+  Record             *record_      = nullptr;
+  const Table        *table_       = nullptr;
+  LobFileHandler     *lob_handler_ = nullptr;
   vector<FieldExpr *> speces_;
 };
 

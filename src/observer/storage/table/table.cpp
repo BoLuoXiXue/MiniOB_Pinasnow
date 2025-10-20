@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/algorithm.h"
 #include "common/log/log.h"
 #include "common/global_context.h"
+#include "common/type/lob_ref.h"
 #include "storage/db/db.h"
 #include "storage/buffer/disk_buffer_pool.h"
 #include "storage/common/condition_filter.h"
@@ -106,6 +107,17 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
     return rc;
   }
 
+  if (lob_handler_ == nullptr) {
+    lob_handler_ = new LobFileHandler();
+  }
+
+  string lob_file = table_lob_file(base_dir, name);
+  rc              = lob_handler_->create_file(lob_file.c_str());
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to create lob file. file name=%s", lob_file.c_str());
+    return rc;
+  }
+
   if (table_meta_.storage_engine() == StorageEngine::HEAP) {
     engine_ = make_unique<HeapTableEngine>(&table_meta_, db_, this);
   } else if (table_meta_.storage_engine() == StorageEngine::LSM) {
@@ -144,14 +156,21 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
 
   db_       = db;
 
-  // // 加载数据文件
-  // RC rc = init_record_handler(base_dir);
-  // if (rc != RC::SUCCESS) {
-  //   LOG_ERROR("Failed to open table %s due to init record handler failed.", base_dir);
-  //   // don't need to remove the data_file
-  //   return rc;
-  // }
   RC rc = RC::SUCCESS;
+
+  if (lob_handler_ == nullptr) {
+    lob_handler_ = new LobFileHandler();
+  }
+
+  string lob_file = table_lob_file(base_dir, table_meta_.name());
+  rc              = lob_handler_->open_file(lob_file.c_str());
+  if (rc == RC::FILE_NOT_EXIST) {
+    rc = lob_handler_->create_file(lob_file.c_str());
+  }
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to open lob file. file name=%s, rc=%d", lob_file.c_str(), rc);
+    return rc;
+  }
 
   if (table_meta_.storage_engine() == StorageEngine::HEAP) {
     engine_ = make_unique<HeapTableEngine>(&table_meta_, db_, this);
@@ -253,6 +272,38 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
 
 RC Table::set_value_to_record(char *record_data, const Value &value, const FieldMeta *field)
 {
+  if (field->type() == AttrType::TEXTS) {
+    if (lob_handler_ == nullptr) {
+      LOG_WARN("lob handler is not initialized when setting text field. table=%s field=%s",
+          table_meta_.name(), field->name());
+      return RC::INTERNAL;
+    }
+
+    string text_data = value.get_string();
+    if (text_data.size() > TEXT_MAX_LENGTH) {
+      LOG_WARN("text data exceeds maximum length. table=%s field=%s length=%zu", table_meta_.name(), field->name(),
+          text_data.size());
+    
+      return RC::INVALID_ARGUMENT;
+    }
+
+    LobRef *lob_ref = reinterpret_cast<LobRef *>(record_data + field->offset());
+    if (text_data.empty()) {
+      *lob_ref = make_lob_ref(-1, 0);
+      return RC::SUCCESS;
+    }
+
+    int64_t offset = 0;
+    RC rc          = lob_handler_->insert_data(offset, static_cast<int64_t>(text_data.size()), text_data.data());
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to insert lob data. table=%s field=%s rc=%d", table_meta_.name(), field->name(), rc);
+      return rc;
+    }
+
+    *lob_ref = make_lob_ref(offset, static_cast<uint32_t>(text_data.size()));
+    return RC::SUCCESS;
+  }
+
   size_t       copy_len = field->len();
   const size_t data_len = value.length();
   if (field->type() == AttrType::CHARS) {

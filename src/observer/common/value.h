@@ -35,6 +35,7 @@ public:
   friend class FloatType;
   friend class BooleanType;
   friend class CharType;
+  friend class TextType;
   friend class VectorType;
   friend class DateType;
 
@@ -118,6 +119,7 @@ public:
   void set_int(int val);
   void set_float(float val);
   void set_string(const char *s, int len = 0);
+  void set_text(const char *s, int len = 0);
   void set_date(int year, int month, int day);
   void set_date(int val);
   void set_empty_string(int len);

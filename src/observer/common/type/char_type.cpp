@@ -16,9 +16,9 @@ See the Mulan PSL v2 for more details. */
 
 int CharType::compare(const Value &left, const Value &right) const
 {
-  ASSERT(left.attr_type() == AttrType::CHARS && right.attr_type() == AttrType::CHARS, "invalid type");
-  return common::compare_string(
-      (void *)left.value_.pointer_value_, left.length_, (void *)right.value_.pointer_value_, right.length_);
+  string left_str  = left.get_string();
+  string right_str = right.get_string();
+  return common::compare_string((void *)left_str.data(), left_str.size(), (void *)right_str.data(), right_str.size());
 }
 
 RC CharType::set_value_from_str(Value &val, const string &data) const
@@ -30,6 +30,10 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
+    case AttrType::TEXTS: {
+      result.set_text(val.value_.pointer_value_, val.length_);
+      return RC::SUCCESS;
+    }
     case AttrType::DATES: return DateType().set_value_from_str(result, string(val.value_.pointer_value_));
     default: return RC::UNIMPLEMENTED;
   }
@@ -40,6 +44,9 @@ int CharType::cast_cost(AttrType type)
 {
   if (type == AttrType::CHARS) {
     return 0;
+  }
+  if (type == AttrType::TEXTS) {
+    return 1;
   }
   if (type == AttrType::DATES) {
     return 1;

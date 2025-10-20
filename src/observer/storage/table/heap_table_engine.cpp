@@ -129,6 +129,11 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
     return RC::INVALID_ARGUMENT;
   }
 
+  if (field_meta->type() == AttrType::TEXTS) {
+    LOG_INFO("Cannot create index on TEXT column. table=%s, field=%s", table_meta_->name(), field_meta->name());
+    return RC::UNSUPPORTED;
+  }
+
   IndexMeta new_index_meta;
 
   RC rc = new_index_meta.init(index_name, *field_meta);
