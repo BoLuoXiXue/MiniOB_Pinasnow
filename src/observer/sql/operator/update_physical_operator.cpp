@@ -23,6 +23,11 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     LOG_WARN("Update operator has no child");
     return RC::INTERNAL;
   }
+
+  // 关键修复：告诉子算子，接下来的扫描是为了更新，需要获取写锁。
+  // 这将通过我们新增的虚函数接口，将 READ_WRITE 模式设置到 IndexScanPhysicalOperator 中。
+  LOG_ERROR("UPDATE_OP: Setting child operator mode to READ_WRITE.");
+  children_.front()->set_read_write_mode(ReadWriteMode::READ_WRITE);
   
   return children_.front()->open(trx);
 }

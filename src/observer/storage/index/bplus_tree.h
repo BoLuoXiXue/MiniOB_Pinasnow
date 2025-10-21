@@ -676,7 +676,8 @@ public:
    * TODO 重构参数表示方法
    */
   RC open(const char *left_user_key, int left_len, bool left_inclusive, const char *right_user_key, int right_len,
-      bool right_inclusive);
+      // bool right_inclusive);
+      bool right_inclusive, BplusTreeOperationType op_type = BplusTreeOperationType::READ);
 
   /**
    * @brief 获取下一条记录
@@ -695,14 +696,8 @@ public:
    */
   RC close();
 
-  /**
-   * @brief 释放当前扫描器持有的所有页面闩锁
-   * @details 这将允许其他操作（如更新）获取写锁，但也会导致扫描器失去当前位置，无法继续扫描。
-   */
-  void release_latches() {
-    mtr_.latch_memo().release();
-    current_frame_ = nullptr;
-  }
+  void release_latches();
+  RC save_and_release_latches();
   
 private:
   /**
@@ -721,6 +716,8 @@ private:
   bool                     inited_ = false;
   BplusTreeHandler        &tree_handler_;
   BplusTreeMiniTransaction mtr_;
+  BplusTreeOperationType   op_type_ = BplusTreeOperationType::READ;
+  common::MemPoolItem::item_unique_ptr last_key_; // 我们的“书签”  
 
   /// 使用左右叶子节点和位置来表示扫描的起始位置和终止位置
   /// 起始位置和终止位置都是有效的数据

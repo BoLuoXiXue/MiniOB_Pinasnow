@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/field/field_meta.h"
 #include "storage/index/index_meta.h"
 #include "storage/record/record_manager.h"
+#include "storage/index/bplus_tree.h" // 为了使用 BplusTreeOperationType
 
 class IndexScanner;
 
@@ -80,7 +81,8 @@ public:
    * @param right_inclusive 是否包含右边界
    */
   virtual IndexScanner *create_scanner(const char *left_key, int left_len, bool left_inclusive, const char *right_key,
-      int right_len, bool right_inclusive) = 0;
+      // int right_len, bool right_inclusive) = 0;
+      int right_len, bool right_inclusive, BplusTreeOperationType op_type = BplusTreeOperationType::READ) = 0;
 
   /**
    * @brief 同步索引数据到磁盘
@@ -116,6 +118,11 @@ public:
    * @brief 释放当前扫描器持有的所有页面闩锁
    */
   virtual void release_latches() {}
+
+  /**
+   * @brief 保存当前扫描位置，然后释放所有页面闩锁
+   */
+  virtual RC save_and_release_latches() { release_latches(); return RC::SUCCESS; }
   
   virtual RC destroy()            = 0;
 };

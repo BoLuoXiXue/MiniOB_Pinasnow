@@ -91,10 +91,12 @@ RC BplusTreeIndex::delete_entry(const char *record, const RID *rid)
 }
 
 IndexScanner *BplusTreeIndex::create_scanner(
-    const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive)
+    // const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive)
+    const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive, BplusTreeOperationType op_type)
 {
   BplusTreeIndexScanner *index_scanner = new BplusTreeIndexScanner(index_handler_);
-  RC rc = index_scanner->open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive);
+  // RC rc = index_scanner->open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive);
+  RC rc = index_scanner->open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive, op_type);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to open index scanner. rc=%d:%s", rc, strrc(rc));
     delete index_scanner;
@@ -111,12 +113,19 @@ BplusTreeIndexScanner::BplusTreeIndexScanner(BplusTreeHandler &tree_handler) : t
 BplusTreeIndexScanner::~BplusTreeIndexScanner() noexcept { tree_scanner_.close(); }
 
 RC BplusTreeIndexScanner::open(
-    const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive)
+    // const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive)
+    const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive, BplusTreeOperationType op_type)
 {
-  return tree_scanner_.open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive);
+  // return tree_scanner_.open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive);
+  return tree_scanner_.open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive, op_type);
 }
 
 RC BplusTreeIndexScanner::next_entry(RID *rid) { return tree_scanner_.next_entry(*rid); }
+
+RC BplusTreeIndexScanner::save_and_release_latches()
+{
+  return tree_scanner_.save_and_release_latches();
+}
 
 RC BplusTreeIndexScanner::destroy()
 {
