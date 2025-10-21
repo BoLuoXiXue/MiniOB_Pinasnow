@@ -40,7 +40,15 @@ public:
 
 public:
   const vector<Table *> &tables() const { return tables_; }
-  FilterStmt            *filter_stmt() const { return filter_stmt_; }
+  
+  // vvvvvvvvvv START OF MODIFICATION vvvvvvvvvv
+  // 1. 删除旧的 filter_stmt() 接口
+  // FilterStmt            *filter_stmt() const { return filter_stmt_; }
+
+  // 2. 添加与 UpdateStmt 一致的新接口
+  Expression *where_clause() const { return where_clause_.get(); }
+  unique_ptr<Expression> release_where_clause() { return std::move(where_clause_); }
+  // ^^^^^^^^^^ END OF MODIFICATION ^^^^^^^^^^
 
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
@@ -48,6 +56,12 @@ public:
 private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
-  FilterStmt                    *filter_stmt_ = nullptr;
+  
+  // vvvvvvvvvv START OF MODIFICATION vvvvvvvvvv
+  // 3. 将 filter_stmt_ 成员替换为 where_clause_
+  // FilterStmt                    *filter_stmt_ = nullptr;
+  unique_ptr<Expression>         where_clause_ = nullptr;
+  // ^^^^^^^^^^ END OF MODIFICATION ^^^^^^^^^^
+  
   vector<unique_ptr<Expression>> group_by_;
 };

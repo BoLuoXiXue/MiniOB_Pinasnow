@@ -23,13 +23,16 @@ See the Mulan PSL v2 for more details. */
 using namespace std;
 using namespace common;
 
+// vvvvvvvvvv START OF MODIFICATION vvvvvvvvvv
+// 1. 修改析构函数，移除对 filter_stmt_ 的删除
 SelectStmt::~SelectStmt()
 {
-  if (nullptr != filter_stmt_) {
-    delete filter_stmt_;
-    filter_stmt_ = nullptr;
-  }
+  // if (nullptr != filter_stmt_) {
+  //   delete filter_stmt_;
+  //   filter_stmt_ = nullptr;
+  // }
 }
+// ^^^^^^^^^^ END OF MODIFICATION ^^^^^^^^^^
 
 RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
 {
@@ -82,30 +85,52 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
-  Table *default_table = nullptr;
-  if (tables.size() == 1) {
-    default_table = tables[0];
-  }
+  // vvvvvvvvvv START OF MODIFICATION vvvvvvvvvv
+  // 废弃 FilterStmt::create(...)，采用与 UpdateStmt 一致的 WHERE 子句处理流程
 
-  // create filter statement in `where` statement
-  FilterStmt *filter_stmt = nullptr;
-  RC          rc          = FilterStmt::create(db,
-      default_table,
-      &table_map,
-      select_sql.conditions.data(),
-      static_cast<int>(select_sql.conditions.size()),
-      filter_stmt);
-  if (rc != RC::SUCCESS) {
-    LOG_WARN("cannot construct filter stmt");
-    return rc;
+  RC rc = RC::SUCCESS;
+  unique_ptr<Expression> where_clause = nullptr;
+  if (!select_sql.conditions.empty()) {
+    // 1. 将 ConditionSqlNode 列表转换为未绑定的表达式树
+    vector<unique_ptr<Expression>> cmp_exprs;
+    for (const auto& cond_sql : select_sql.conditions) {
+      unique_ptr<Expression> left(cond_sql.left_is_attr
+                                  ? static_cast<Expression*>(new UnboundFieldExpr(cond_sql.left_attr.relation_name, cond_sql.left_attr.attribute_name))
+                                  : static_cast<Expression*>(new ValueExpr(cond_sql.left_value)));
+      unique_ptr<Expression> right(cond_sql.right_is_attr
+                                   ? static_cast<Expression*>(new UnboundFieldExpr(cond_sql.right_attr.relation_name, cond_sql.right_attr.attribute_name))
+                                   : static_cast<Expression*>(new ValueExpr(cond_sql.right_value)));
+      cmp_exprs.emplace_back(new ComparisonExpr(cond_sql.comp, std::move(left), std::move(right)));
+    }
+    
+    unique_ptr<Expression> unbound_expr;
+    if (cmp_exprs.size() == 1) {
+      unbound_expr = std::move(cmp_exprs.front());
+    } else {
+      unbound_expr = make_unique<ConjunctionExpr>(ConjunctionExpr::Type::AND, cmp_exprs);
+    }
+
+    // 2. 使用 ExpressionBinder 绑定表达式，这将触发类型矫正
+    vector<unique_ptr<Expression>> bound_where_expressions;
+    rc = expression_binder.bind_expression(unbound_expr, bound_where_expressions);
+    if (RC::SUCCESS != rc) {
+      LOG_WARN("Failed to bind WHERE clause expression", "rc", strrc(rc));
+      return rc;
+    }
+    if (bound_where_expressions.size() != 1) {
+      LOG_WARN("WHERE clause resolved to multiple or no expressions", "count", bound_where_expressions.size());
+      return RC::INTERNAL;
+    }
+    where_clause = std::move(bound_where_expressions.front());
   }
+  // ^^^^^^^^^^ END OF MODIFICATION ^^^^^^^^^^
 
   // everything alright
   SelectStmt *select_stmt = new SelectStmt();
 
   select_stmt->tables_.swap(tables);
   select_stmt->query_expressions_.swap(bound_expressions);
-  select_stmt->filter_stmt_ = filter_stmt;
+  select_stmt->where_clause_ = std::move(where_clause); // 使用新的成员变量
   select_stmt->group_by_.swap(group_by_expressions);
   stmt                      = select_stmt;
   return RC::SUCCESS;
