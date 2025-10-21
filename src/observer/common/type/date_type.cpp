@@ -26,11 +26,11 @@ RC DateType::set_value_from_str(Value &val, const string &data) const
 {
   int year, month, day;
   if (sscanf(data.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
-    return RC::INVALID_DATE_FORMAT;
+    return RC::INVALID_ARGUMENT;
   }
 
   if (common::is_invalid_date(year, month, day)) {
-    return RC::INVALID_DATE_FORMAT;
+    return RC::INVALID_ARGUMENT;
   }
 
   val.set_date(year, month, day);
