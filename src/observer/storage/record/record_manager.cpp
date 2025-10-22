@@ -88,7 +88,8 @@ RC RecordPageIterator::next(Record &record)
   if (next_slot_num_ >= 0) {
     next_slot_num_ = bitmap_.next_setted_bit(next_slot_num_ + 1);
   }
-  return record.rid().slot_num != -1 ? RC::SUCCESS : RC::RECORD_EOF;
+  // return record.rid().slot_num != -1 ? RC::SUCCESS : RC::RECORD_EOF;
+  return record.rid().is_valid() ? RC::SUCCESS : RC::RECORD_EOF;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -390,6 +391,30 @@ RC RowRecordPageHandler::update_record(const RID &rid, const char *data)
     LOG_DEBUG("Invalid slot_num %d, slot is empty, page_num %d.", rid.slot_num, frame_->page_num());
     return RC::RECORD_NOT_EXIST;
   }
+}
+
+RC RecordFileHandler::update_record(const RID &rid, const char *data)
+{
+  if (rid.slot_num < 0) { // rid.slot_num == -1 means invalid RID
+    return RC::RECORD_INVALID_RID;
+  }
+
+  unique_ptr<RecordPageHandler> page_handler(RecordPageHandler::create(storage_format_));
+
+  RC rc = page_handler->init(*disk_buffer_pool_, *log_handler_, rid.page_num, ReadWriteMode::READ_WRITE);
+  if (OB_FAIL(rc)) {
+    LOG_ERROR("Failed to init record page handler for update. page number=%d. rc=%s", rid.page_num, strrc(rc));
+    return rc;
+  }
+
+  // 调用底层的页面原地更新方法
+  // RowRecordPageHandler::update_record 已经存在并且逻辑正确
+  rc = page_handler->update_record(rid, data);
+
+  // cleanup() 会自动处理 unlatch 和 unpin
+  page_handler->cleanup(); 
+
+  return rc;
 }
 
 RC RowRecordPageHandler::get_record(const RID &rid, Record &record)

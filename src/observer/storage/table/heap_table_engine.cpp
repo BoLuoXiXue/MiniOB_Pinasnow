@@ -387,3 +387,13 @@ RC HeapTableEngine::delete_all_index_entries(const Record &record)
   // 这使得此操作对于逻辑删除更加健壮。
   return delete_entry_of_indexes(record.data(), record.rid(), false);
 }
+
+RC HeapTableEngine::update_record_inplace(const Record &record)
+{
+    if (!record.rid().is_valid()) {
+        return RC::INVALID_ARGUMENT;
+    }
+    // 直接调用底层的 RecordFileHandler 进行原地更新
+    // 注意：这里完全没有调用任何与索引相关的函数！
+    return record_handler_->update_record(record.rid(), record.data());
+}

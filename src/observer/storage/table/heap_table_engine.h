@@ -35,6 +35,7 @@ public:
   {
     return RC::UNSUPPORTED;
   }
+  RC update_record_inplace(const Record &record) override;
   RC get_record(const RID &rid, Record &record) override;
 
   RC create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name) override;

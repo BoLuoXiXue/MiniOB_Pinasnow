@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/limits.h"
 #include "storage/field/field_meta.h"
 #include "storage/index/index_meta.h"
+#include "storage/buffer/page.h" // 1. 确保包含了 BP_INVALID_PAGE_NUM 的定义
 
 class Field;
 
@@ -36,8 +37,25 @@ struct RID
   PageNum page_num;  // record's page number
   SlotNum slot_num;  // record's slot number
 
-  RID() = default;
+  // 2. 定义一个常量，消除魔数 "-1"
+  static constexpr SlotNum INVALID_SLOT = -1;
+
+  // 3. 修改默认构造函数，确保 RID 在创建时就是无效的
+  RID() : page_num(BP_INVALID_PAGE_NUM), slot_num(INVALID_SLOT) {}
+
+  // 4. 保留您已有的构造函数
   RID(const PageNum _page_num, const SlotNum _slot_num) : page_num(_page_num), slot_num(_slot_num) {}
+
+  // 5. 添加核心的 is_valid() 方法
+  bool is_valid() const {
+    // 一个有效的 RID 必须同时拥有有效的页号和槽位号
+    return page_num != BP_INVALID_PAGE_NUM && slot_num != INVALID_SLOT;
+  }
+
+  // 6. [推荐] 添加一个静态工厂方法，用于生成无效的RID，提高代码可读性
+  static RID invalid() {
+    return {BP_INVALID_PAGE_NUM, INVALID_SLOT};
+  }
 
   const string to_string() const
   {

@@ -73,7 +73,8 @@ RC HeapRecordScanner::fetch_next_record()
   }
 
   // 所有的页面都遍历完了，没有数据了
-  next_record_.rid().slot_num = -1;
+  // next_record_.rid().slot_num = -1;
+  next_record_.set_rid(RID::invalid());
   record_page_handler_->cleanup();
   return RC::RECORD_EOF;
 }
@@ -113,7 +114,9 @@ RC HeapRecordScanner::fetch_next_record_in_page()
     return rc;
   }
 
-  next_record_.rid().slot_num = -1;
+  // next_record_.rid().slot_num = -1;
+  // 修改后的代码，意图更清晰
+  next_record_.set_rid(RID::invalid());
   return RC::RECORD_EOF;
 }
 

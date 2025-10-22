@@ -203,6 +203,11 @@ RC Table::update_record_with_trx(const Record &old_record, const Record &new_rec
   return engine_->update_record_with_trx(old_record, new_record, trx);
 }
 
+RC Table::update_record_inplace(const Record &record)
+{
+  return engine_->update_record_inplace(record);
+}
+
 RC Table::get_record(const RID &rid, Record &record)
 {
   return engine_->get_record(rid, record);

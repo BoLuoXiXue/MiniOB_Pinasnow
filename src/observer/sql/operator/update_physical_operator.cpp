@@ -36,11 +36,11 @@ RC UpdatePhysicalOperator::open(Trx *trx)
 
 RC UpdatePhysicalOperator::close()
 {
-  if (children_.empty() || children_.front() == nullptr) {
-    return RC::INTERNAL;
-  }
+  // 子算子已经在 next() 方法中被关闭，这里不再需要调用
+  // children_.front()->close()。
   LOG_INFO("Update completed", "updated_rows", updated_rows_);
-  return children_.front()->close();
+  // 直接返回成功即可
+  return RC::SUCCESS;
 }
 
 RC UpdatePhysicalOperator::next()
