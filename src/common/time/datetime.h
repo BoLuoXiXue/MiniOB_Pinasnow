@@ -27,28 +27,11 @@ See the Mulan PSL v2 for more details. */
 
 namespace common {
 
-/*
- *  \brief Date and time are represented as integer for ease of
- *   calculation and comparison.
- *
- *  Julian day number is the integer number of days that have elapsed since
- *  the defined as noon Universal Time (UT) Monday, January 1, 4713 BC.
- *
- *  Date and Time stored as a Julian day number and number of
- *  milliseconds since midnight.  Does not perform any timezone
- *  calculations.  All magic numbers and related calculations
- *  have been taken from:
- *
- *  \sa http://www.faqs.org/faqs/calendars.faq
- *  \sa http://scienceworld.wolfram.com/astronomy/JulianDate.html
- *  \sa http://scienceworld.wolfram.com/astronomy/GregorianCalendar.html
- *  \sa http://scienceworld.wolfram.com/astronomy/Weekday.html
- */
 
 inline bool is_invalid_date(int year, int month, int day)
 {
   // 检查年份范围（通常数据库支持1900-9999年）
-  if (year < 1900 || year > 9999) {
+  if (year < 1000 || year > 9999) {
     return true;
   }
 
@@ -84,8 +67,8 @@ inline bool is_invalid_date(int year, int month, int day)
 }
 struct DateTime
 {
-  int m_date;
-  int m_time;
+  int64_t m_date;
+  int64_t m_time;
 
   enum
   {
