@@ -42,8 +42,6 @@ public:
 
   void set_predicates(vector<unique_ptr<Expression>> &&exprs);
 
-  void set_read_write_mode(ReadWriteMode mode) override { mode_ = mode; }
-
 private:
   // 与TableScanPhysicalOperator代码相同，可以优化
   RC filter(RowTuple &tuple, bool &result);

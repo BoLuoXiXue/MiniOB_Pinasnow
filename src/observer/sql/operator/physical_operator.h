@@ -78,8 +78,6 @@ public:
 
   virtual PhysicalOperatorType type() const = 0;
 
-  virtual void set_read_write_mode(ReadWriteMode mode) { /* 默认实现为空 */ }
-
   virtual RC open(Trx *trx) = 0;
   virtual RC next() { return RC::UNIMPLEMENTED; }
   virtual RC next(Chunk &chunk) { return RC::UNIMPLEMENTED; }

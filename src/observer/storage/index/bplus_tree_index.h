@@ -38,7 +38,7 @@ public:
    * 扫描指定范围的数据
    */
   IndexScanner *create_scanner(const char *left_key, int left_len, bool left_inclusive, const char *right_key,
-      int right_len, bool right_inclusive, BplusTreeOperationType op_type = BplusTreeOperationType::READ) override;
+      int right_len, bool right_inclusive) override;
 
   RC sync() override;
 
@@ -62,12 +62,7 @@ public:
   RC destroy() override;
 
   RC open(const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len,
-      // bool right_inclusive);
-      bool right_inclusive, BplusTreeOperationType op_type = BplusTreeOperationType::READ);
-
-  void release_latches() override { tree_scanner_.release_latches(); }
-
-  RC save_and_release_latches() override;
+      bool right_inclusive);
 
 private:
   BplusTreeScanner tree_scanner_;

@@ -4,6 +4,7 @@
 #include "storage/record/record.h"
 #include "common/log/log.h"
 #include "common/sys/rc.h"
+#include "common/lang/vector.h"
 
 UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
     : table_(table),
@@ -18,16 +19,17 @@ RC UpdatePhysicalOperator::open(Trx *trx)
   }
   trx_ = trx;
   updated_rows_ = 0;
+  executed_ = false; // 初始化执行状态
+  target_rids_.clear(); // 确保RID列表是空的
 
   if (children_.empty() || children_.front() == nullptr) {
     LOG_WARN("Update operator has no child");
     return RC::INTERNAL;
   }
 
-  // 关键修复：告诉子算子，接下来的扫描是为了更新，需要获取写锁。
-  // 这将通过我们新增的虚函数接口，将 READ_WRITE 模式设置到 IndexScanPhysicalOperator 中。
-  LOG_ERROR("UPDATE_OP: Setting child operator mode to READ_WRITE.");
-  children_.front()->set_read_write_mode(ReadWriteMode::READ_WRITE);
+  // 【重要变更】：移除 set_read_write_mode 调用。
+  // 在新模式下，第一阶段的扫描是纯只读操作，用于收集RID。
+  // 我们不再需要提前请求写锁。
   
   return children_.front()->open(trx);
 }
@@ -43,33 +45,60 @@ RC UpdatePhysicalOperator::close()
 
 RC UpdatePhysicalOperator::next()
 {
-  if (children_.empty() || children_.front() == nullptr) {
-    return RC::INTERNAL;
+  // 如果批处理已经执行过，直接返回结束信号
+  if (executed_) {
+    return RC::RECORD_EOF;
   }
+  
+  // 标记为已执行，确保此函数体内的逻辑只运行一次
+  executed_ = true;
 
+  // ---------- 阶段一：物化 (Materialization) ----------
   RC rc = RC::SUCCESS;
-  // 循环直到子算子返回所有满足条件的行
   while (RC::SUCCESS == (rc = children_.front()->next())) {
-    Tuple *old_tuple = children_.front()->current_tuple();
-    if (nullptr == old_tuple) {
+    Tuple *tuple = children_.front()->current_tuple();
+    if (nullptr == tuple) {
       LOG_WARN("Child operator returned success but tuple is null");
+      children_.front()->close(); // 确保在出错时也关闭
       return RC::INTERNAL;
     }
     
-    // 从 Tuple 中获取底层的 Record
-    // 这里假设子算子产生的是 RowTuple
-    RowTuple *row_tuple = static_cast<RowTuple*>(old_tuple);
-    Record &old_record = row_tuple->record();
+    RowTuple *row_tuple = static_cast<RowTuple*>(tuple);
+    target_rids_.push_back(row_tuple->record().rid());
+  }
+  
+  // 检查扫描是否正常结束
+  if (rc != RC::RECORD_EOF) {
+    LOG_WARN("Failed during record scanning phase", "rc", strrc(rc));
+    children_.front()->close(); // 确保在出错时也关闭
+    return rc;
+  }
+  
+  // --- 新增代码：在这里关闭子算子以释放锁 ---
+  rc = children_.front()->close();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to close child scanner, resources may be leaked", "rc", strrc(rc));
+    return rc;
+  }
+  // --- 新增代码结束 ---
 
-    // 创建一个新 Record，并拷贝旧 Record 的数据
+  // ---------- 阶段二：执行 (Execution) ----------
+  for (const auto& rid : target_rids_) {
+    Record old_record;
+    
+    rc = table_->get_record(rid, old_record);
+    if (RC::SUCCESS != rc) {
+      LOG_ERROR("Failed to get record for update", "rid", rid.to_string().c_str(), "rc", strrc(rc));
+      return rc; 
+    }
+
     Record new_record;
     rc = new_record.copy_data(old_record.data(), old_record.len());
     if (RC::SUCCESS != rc) {
-      LOG_WARN("Failed to copy record data", "rc", strrc(rc));
-      return rc;
+        LOG_WARN("Failed to copy record data", "rc", strrc(rc));
+        return rc;
     }
 
-    // 在新 Record 的副本中修改指定字段的值
     rc = new_record.set_field(updated_field_->offset(), 
                               updated_field_->len(), 
                               new_value_.data(), 
@@ -80,22 +109,14 @@ RC UpdatePhysicalOperator::next()
       return rc;
     }
     
-    // 调用事务接口执行更新
     rc = trx_->update_record(table_, old_record, new_record);
     if (RC::SUCCESS != rc) {
-      LOG_WARN("Failed to update record in transaction", "rc", strrc(rc));
-      return rc; // 如果更新失败，立即中止并返回错误
+      LOG_WARN("Failed to update a record in transaction", "rid", rid.to_string().c_str(), "rc", strrc(rc));
+      return rc;
     }
-
+    
     updated_rows_++;
   }
 
-  if (rc == RC::NOTFOUND) {
-    // 可以在这里设置最终结果，例如更新的行数
-    // sql_result->set_affected_rows(updated_rows_);
-    return RC::NOTFOUND;
-  }
-
-  // 如果是其他错误，则向上层传递
-  return rc;
+  return RC::RECORD_EOF;
 }

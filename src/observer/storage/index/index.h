@@ -81,8 +81,7 @@ public:
    * @param right_inclusive 是否包含右边界
    */
   virtual IndexScanner *create_scanner(const char *left_key, int left_len, bool left_inclusive, const char *right_key,
-      // int right_len, bool right_inclusive) = 0;
-      int right_len, bool right_inclusive, BplusTreeOperationType op_type = BplusTreeOperationType::READ) = 0;
+      int right_len, bool right_inclusive) = 0;
 
   /**
    * @brief 同步索引数据到磁盘
@@ -112,17 +111,6 @@ public:
    * 遍历元素数据
    * 如果没有更多的元素，返回RECORD_EOF
    */
-  virtual RC next_entry(RID *rid) = 0;
-
-  /**
-   * @brief 释放当前扫描器持有的所有页面闩锁
-   */
-  virtual void release_latches() {}
-
-  /**
-   * @brief 保存当前扫描位置，然后释放所有页面闩锁
-   */
-  virtual RC save_and_release_latches() { release_latches(); return RC::SUCCESS; }
-  
+  virtual RC next_entry(RID *rid) = 0;  
   virtual RC destroy()            = 0;
 };

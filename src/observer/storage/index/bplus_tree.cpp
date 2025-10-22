@@ -1240,7 +1240,6 @@ RC BplusTreeHandler::find_leaf_internal(BplusTreeMiniTransaction &mtr, BplusTree
 RC BplusTreeHandler::crabing_protocal_fetch_page(
     BplusTreeMiniTransaction &mtr, BplusTreeOperationType op, PageNum page_num, bool is_root_node, Frame *&frame)
 {
-  LOG_ERROR("CRABING_PROTOCOL: Fetching page %d with operation type %d.", page_num, static_cast<int>(op));
   LatchMemo &latch_memo = mtr.latch_memo();
   bool      readonly   = (op == BplusTreeOperationType::READ);
   const int memo_point = latch_memo.memo_point();
@@ -1827,37 +1826,8 @@ BplusTreeScanner::BplusTreeScanner(BplusTreeHandler &tree_handler)
 
 BplusTreeScanner::~BplusTreeScanner() { close(); }
 
-void BplusTreeScanner::release_latches()
-{
-  mtr_.latch_memo().release();
-  current_frame_ = nullptr;
-}
-
-RC BplusTreeScanner::save_and_release_latches()
-{
-  if (current_frame_ != nullptr && iter_index_ >= 0) {
-    LeafIndexNodeHandler node(mtr_, tree_handler_.file_header_, current_frame_);
-    if (iter_index_ < node.size()) {
-      // 从 B+树已有的内存池中为“书签”分配内存
-      last_key_ = tree_handler_.mem_pool_item_->alloc_unique_ptr();
-      if (last_key_ == nullptr) {
-        return RC::NOMEM;
-      }
-      // 拷贝当前位置的完整索引键作为“书签”
-      memcpy(last_key_.get(), node.key_at(iter_index_), tree_handler_.file_header_.key_length);
-    } else {
-      last_key_ = nullptr; // 已到页面末尾，无法保存有效书签
-    }
-  }
-
-  mtr_.latch_memo().release();
-  current_frame_ = nullptr; // 进入“失忆”状态
-  return RC::SUCCESS;
-}
-
 RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inclusive, const char *right_user_key,
-    // int right_len, bool right_inclusive)
-    int right_len, bool right_inclusive, BplusTreeOperationType op_type)
+    int right_len, bool right_inclusive)
 {
   RC rc = RC::SUCCESS;
   if (inited_) {
@@ -1867,8 +1837,6 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
 
   inited_        = true;
   first_emitted_ = false;
-  op_type_       = op_type;
-  last_key_      = nullptr; // 初始化时没有“书签”
 
   LatchMemo &latch_memo = mtr_.latch_memo();
 
@@ -1926,8 +1894,7 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
       fixed_left_key = nullptr;
     }
 
-    // rc = tree_handler_.find_leaf(mtr_, BplusTreeOperationType::READ, left_key, current_frame_);
-    rc = tree_handler_.find_leaf(mtr_, op_type_, left_key, current_frame_);
+    rc = tree_handler_.find_leaf(mtr_, BplusTreeOperationType::READ, left_key, current_frame_);
     if (rc == RC::EMPTY) {
       rc             = RC::SUCCESS;
       current_frame_ = nullptr;
@@ -2018,89 +1985,67 @@ bool BplusTreeScanner::touch_end()
 
 RC BplusTreeScanner::next_entry(RID &rid)
 {
-  RC rc = RC::SUCCESS;
-
-  // --- 步骤 1: 检查是否“失忆”，如果失忆则进行“重新定位” (慢速路径) ---
   if (nullptr == current_frame_) {
-    if (last_key_ == nullptr) {
-      // 如果连“书签”都没有，说明确实已经结束
-      return RC::RECORD_EOF;
-    }
-
-    // 使用“书签”作为起点，重新查找 B+树
-    const char *reseek_key = static_cast<const char*>(last_key_.get());
-    rc = tree_handler_.find_leaf(mtr_, op_type_, reseek_key, current_frame_);
-
-    if (rc == RC::EMPTY || OB_FAIL(rc)) {
-      return RC::RECORD_EOF; // 找不到或出错，都意味着扫描结束
-    }
-
-    // 在找到的叶子页上，定位到第一个 >= 书签的位置
-    LeafIndexNodeHandler node(mtr_, tree_handler_.file_header_, current_frame_);
-    iter_index_ = node.lookup(tree_handler_.key_comparator_, reseek_key);
-
-    // 关键：我们需要的是严格大于(>)“书签”的下一条记录。
-    // lookup 返回的是 >= 的位置，所以我们需要循环向后找到第一个不等于“书签”的记录。
-    while (iter_index_ < node.size() && tree_handler_.key_comparator_(node.key_at(iter_index_), reseek_key) == 0) {
-      iter_index_++;
-    }
-    
-    first_emitted_ = false; // 重置状态，因为我们开始了一段新的连续扫描
+    return RC::RECORD_EOF;
   }
 
-  // --- 步骤 2: 执行常规的扫描逻辑 (快速路径) ---
   if (!first_emitted_) {
-    // 这是重新定位后的第一次，或者整个扫描的第一次, 不需要 iter_index_++
+    fetch_item(rid);
     first_emitted_ = true;
-  } else {
-    iter_index_++;
+    return RC::SUCCESS;
   }
 
-  while (true) { // 使用循环来处理跨页的情况
-    LeafIndexNodeHandler node(mtr_, tree_handler_.file_header_, current_frame_);
-    if (iter_index_ < node.size()) {
-      if (touch_end()) {
-        return RC::RECORD_EOF;
-      }
-      fetch_item(rid);
-      return RC::SUCCESS;
-    }
+  iter_index_++;
 
-    // 当前页已扫完，移动到下一个兄弟页面
-    PageNum next_page_num = node.next_page();
-    if (BP_INVALID_PAGE_NUM == next_page_num) {
+  LeafIndexNodeHandler node(mtr_, tree_handler_.file_header_, current_frame_);
+  if (iter_index_ < node.size()) {
+    if (touch_end()) {
       return RC::RECORD_EOF;
     }
 
-    LatchMemo &latch_memo = mtr_.latch_memo();
-    const int memo_point = latch_memo.memo_point();
-    rc = latch_memo.get_page(next_page_num, current_frame_);
-    if (OB_FAIL(rc)) {
-      LOG_WARN("failed to get next page. page num=%d, rc=%s", next_page_num, strrc(rc));
-      return rc;
-    }
-
-    // 此处逻辑与我们之前修复的版本保持一致，根据 op_type_ 正确加锁
-    bool locked = false;
-    if (op_type_ == BplusTreeOperationType::READ) {
-      locked = latch_memo.try_slatch(current_frame_);
-      if (!locked) {
-        return RC::LOCKED_NEED_WAIT;
-      }
-    } else {
-      latch_memo.xlatch(current_frame_);
-      locked = true;
-    }
-
-    latch_memo.release_to(memo_point);
-    iter_index_ = 0; // 移动到新页面的开头
+    fetch_item(rid);
+    return RC::SUCCESS;
   }
 
-  return RC::RECORD_EOF; // 理论上不会执行到这里
+  RC      rc            = RC::SUCCESS;
+  PageNum next_page_num = node.next_page();
+  if (BP_INVALID_PAGE_NUM == next_page_num) {
+    return RC::RECORD_EOF;
+  }
+
+  LatchMemo &latch_memo = mtr_.latch_memo();
+
+  const int memo_point = latch_memo.memo_point();
+  rc                   = latch_memo.get_page(next_page_num, current_frame_);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to get next page. page num=%d, rc=%s", next_page_num, strrc(rc));
+    return rc;
+  }
+
+  /**
+   * 如果这里直接去加锁，那可能会造成死锁
+   * 因为这里访问页面的方式顺序与插入、删除的顺序不一样
+   * 如果加锁失败，就由上层做重试
+   */
+  bool locked = latch_memo.try_slatch(current_frame_);
+  if (!locked) {
+    return RC::LOCKED_NEED_WAIT;
+  }
+
+  latch_memo.release_to(memo_point);
+  iter_index_ = -1;  // `next` will add 1
+  return next_entry(rid);
 }
 
 RC BplusTreeScanner::close()
 {
+  if (!inited_) {
+    return RC::SUCCESS; // 防止重复关闭
+  }
+  
+  // 显式释放 BplusTreeMiniTransaction 持有的所有页面锁和 pin
+  mtr_.latch_memo().release(); 
+
   inited_ = false;
   LOG_TRACE("bplus tree scanner closed");
   return RC::SUCCESS;

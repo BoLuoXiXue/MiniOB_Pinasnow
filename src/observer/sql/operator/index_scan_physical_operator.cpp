@@ -34,24 +34,16 @@ IndexScanPhysicalOperator::IndexScanPhysicalOperator(Table *table, Index *index,
 
 RC IndexScanPhysicalOperator::open(Trx *trx)
 {
-  LOG_ERROR("INDEX_SCAN_OP: open() called. My current mode is %d.", static_cast<int>(mode_));
-
   if (nullptr == table_ || nullptr == index_) {
     return RC::INTERNAL;
   }
-
-  // 关键修复：根据 mode_ 决定B+树的操作类型。
-  // READ_ONLY 对应 BplusTreeOperationType::READ (获取读锁)
-  // 其他模式 (如 READ_WRITE) 对应 BplusTreeOperationType::DELETE (获取写锁, 因为更新和删除都需要写锁)
-  auto op_type = (mode_ == ReadWriteMode::READ_ONLY) ? BplusTreeOperationType::READ : BplusTreeOperationType::DELETE;
 
   IndexScanner *index_scanner = index_->create_scanner(left_value_.data(),
       left_value_.length(),
       left_inclusive_,
       right_value_.data(),
       right_value_.length(),
-      // right_inclusive_);
-      right_inclusive_, op_type);
+      right_inclusive_);
   if (nullptr == index_scanner) {
     LOG_WARN("failed to create index scanner");
     return RC::INTERNAL;
@@ -72,16 +64,6 @@ RC IndexScanPhysicalOperator::next()
 
   bool filter_result = false;
   while (RC::SUCCESS == (rc = index_scanner_->next_entry(&rid))) {
-
-    // 关键修复：区分只读扫描和更新扫描
-    if (mode_ == ReadWriteMode::READ_WRITE) {
-      // 对于 UPDATE/DELETE 操作，在获取到 RID 后，必须立即释放所有 B+树的锁和 Pin，
-      // 以允许后续的 trx->update_record 操作能够独占地访问这些页面。
-      // 这可以防止 Pin 泄露和锁冲突。
-      // index_scanner_->release_latches();
-      index_scanner_->save_and_release_latches();
-    }
-    
     rc = table_->get_record(rid, current_record_);
     if (OB_FAIL(rc)) {
       LOG_TRACE("failed to get record. rid=%s, rc=%s", rid.to_string().c_str(), strrc(rc));
@@ -116,8 +98,13 @@ RC IndexScanPhysicalOperator::next()
 
 RC IndexScanPhysicalOperator::close()
 {
-  index_scanner_->destroy();
-  index_scanner_ = nullptr;
+  // 让 IndexScanPhysicalOperator::close() 方法变得“幂等”（idempotent），
+  // 即无论调用多少次，效果都和调用一次相同，且不会出错。
+  // 增加一个空指针检查，防止重复关闭
+  if (index_scanner_ != nullptr) {
+    index_scanner_->destroy();
+    index_scanner_ = nullptr;
+  }
   return RC::SUCCESS;
 }
 
