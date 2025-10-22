@@ -204,6 +204,24 @@ struct DateTime
     }
   }
 
+  // 64-bit safe overload to add a number of seconds (avoids int overflow)
+  void operator+=(int64_t seconds)
+  {
+    int64_t d = seconds / SECONDS_PER_DAY;
+    int64_t s = seconds % SECONDS_PER_DAY;
+
+    m_date += (int64_t)d;
+    m_time += (int64_t)s * MILLIS_PER_SEC;
+
+    if (m_time > MILLIS_PER_DAY) {
+      m_date++;
+      m_time %= MILLIS_PER_DAY;
+    } else if (m_time < 0) {
+      m_date--;
+      m_time += MILLIS_PER_DAY;
+    }
+  }
+
   // Return date and time as a string in XML Schema Date-Time format
   string to_xml_date_time();
 
@@ -238,6 +256,25 @@ struct DateTime
     struct tm tmbuf;
     tm       *tm = gmtime_r(&t, &tmbuf);
     return from_tm(*tm, millis);
+  }
+
+  // 64-bit-safe conversions that do not depend on platform time_t
+  // Return unix seconds (since 1970-01-01) as int64_t. Can be negative.
+  int64_t to_unix_seconds_int64() const;
+
+  // Construct from 64-bit unix seconds (UTC) and optional milliseconds.
+  static DateTime from_unix_seconds_int64(int64_t secs, int millis = 0)
+  {
+    // normalize days and remainder seconds so remainder is non-negative
+    int64_t days = secs / SECONDS_PER_DAY;
+    int64_t rem = secs % SECONDS_PER_DAY;
+    if (rem < 0) {
+      rem += SECONDS_PER_DAY;
+      days -= 1;
+    }
+    int date = JULIAN_19700101 + (int)days;
+    int time_millis = (int)(rem * MILLIS_PER_SEC) + millis;
+    return DateTime(date, time_millis);
   }
 
   // Convert a tm and optional milliseconds to a DateTime.  \note
