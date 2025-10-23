@@ -16,6 +16,9 @@ RuleSet::RuleSet()
 {
   add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new LogicalProjectionToProjection());
   add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new LogicalGetToPhysicalSeqScan());
+  // --- 新增代码行 ---
+  add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new GetToIndexScanOnNullRule());
+  // --- 新增代码行结束 ---
   add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new LogicalInsertToInsert());
   add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new LogicalExplainToExplain());
   add_rule(RuleSetName::PHYSICAL_IMPLEMENTATION, new LogicalCalcToCalc());

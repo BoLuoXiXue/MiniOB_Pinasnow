@@ -50,53 +50,65 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
                    span<const AttrInfoSqlNode> attributes, const vector<string> &primary_keys, StorageFormat storage_format,
                    StorageEngine storage_engine)
 {
-  if (common::is_blank(name)) {
+  if (common::is_blank(name)) { //
     LOG_ERROR("Name cannot be empty");
     return RC::INVALID_ARGUMENT;
   }
 
-  if (attributes.size() == 0) {
+  if (attributes.size() == 0) { //
     LOG_ERROR("Invalid argument. name=%s, field_num=%d", name, attributes.size());
     return RC::INVALID_ARGUMENT;
   }
 
   RC rc = RC::SUCCESS;
 
-  int field_offset  = 0;
   int trx_field_num = 0;
+  
+  // 新增: 首先计算总字段数，用于确定Null Bitmap的大小
+  int total_field_num = static_cast<int>(attributes.size());
+  if (trx_fields != nullptr) {
+    trx_field_num = static_cast<int>(trx_fields->size());
+    total_field_num += trx_field_num;
+  }
+
+  // 新增: 计算 Null Bitmap 所需的字节数
+  // 计算方式为: ceil(total_field_num / 8.0)
+  int null_bitmap_size = (total_field_num + 7) / 8;
+
+  // 修改: 字段的起始偏移量现在从 null_bitmap_size 开始，而不是0
+  int field_offset = null_bitmap_size;
 
   if (trx_fields != nullptr) {
-    trx_fields_ = *trx_fields;
-
-    fields_.resize(attributes.size() + trx_fields->size());
+    trx_fields_ = *trx_fields; //
+    fields_.resize(attributes.size() + trx_fields->size()); //
     for (size_t i = 0; i < trx_fields->size(); i++) {
-      const FieldMeta &field_meta = (*trx_fields)[i];
-      fields_[i] = FieldMeta(field_meta.name(), field_meta.type(), field_offset, field_meta.len(), false /*visible*/, field_meta.field_id());
+      const FieldMeta &field_meta = (*trx_fields)[i]; //
+      // 修改: 调用新的 FieldMeta 构造函数，事务字段默认为 NOT NULL (false)
+      fields_[i] = FieldMeta(field_meta.name(), field_meta.type(), field_offset, field_meta.len(), false /*visible*/, field_meta.field_id(), false /*is_nullable*/);
       field_offset += field_meta.len();
     }
-
-    trx_field_num = static_cast<int>(trx_fields->size());
   } else {
-    fields_.resize(attributes.size());
+    fields_.resize(attributes.size()); //
   }
 
   for (size_t i = 0; i < attributes.size(); i++) {
-    const AttrInfoSqlNode &attr_info = attributes[i];
-    // `i` is the col_id of fields[i]
+    const AttrInfoSqlNode &attr_info = attributes[i]; //
+    // 修改: 调用新的 FieldMeta::init 方法，传入来自解析器的 is_nullable 属性
+    // 提醒: 您需要在后续阶段确保 AttrInfoSqlNode 结构体中包含 is_nullable 成员
     rc = fields_[i + trx_field_num].init(
-      attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i);
+      attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i, attr_info.is_nullable);
     if (OB_FAIL(rc)) {
-      LOG_ERROR("Failed to init field meta. table name=%s, field name: %s", name, attr_info.name.c_str());
+      LOG_ERROR("Failed to init field meta. table name=%s, field name: %s", name, attr_info.name.c_str()); //
       return rc;
     }
-
     field_offset += attr_info.length;
   }
 
-  primary_keys_ = primary_keys;
+  primary_keys_ = primary_keys; //
+  // 修改: record_size_ 现在是包含 Null Bitmap 和所有字段数据的总长度
   record_size_ = field_offset;
 
-  table_id_ = table_id;
+  table_id_ = table_id; //
   name_     = name;
   storage_format_ = storage_format;
   storage_engine_ = storage_engine;
@@ -272,7 +284,8 @@ int TableMeta::deserialize(istream &is)
     FieldMeta &field = fields[i];
 
     const Json::Value &field_value = fields_value[i];
-    rc                             = FieldMeta::from_json(field_value, field);
+    // rc                             = FieldMeta::from_json(field_value, field);
+    rc = FieldMeta::from_json(field_value, field);
     if (rc != RC::SUCCESS) {
       LOG_ERROR("Failed to deserialize table meta. table name =%s", table_name.c_str());
       return -1;
@@ -287,7 +300,13 @@ int TableMeta::deserialize(istream &is)
   storage_engine_ = static_cast<StorageEngine>(storage_engine);
   name_.swap(table_name);
   fields_.swap(fields);
-  record_size_ = fields_.back().offset() + fields_.back().len() - fields_.begin()->offset();
+
+  // record_size_ = fields_.back().offset() + fields_.back().len() - fields_.begin()->offset();
+  if (!fields_.empty()) {
+      record_size_ = fields_.back().offset() + fields_.back().len();
+  } else {
+      record_size_ = 0;
+  }
 
   for (const FieldMeta &field_meta : fields_) {
     if (!field_meta.visible()) {

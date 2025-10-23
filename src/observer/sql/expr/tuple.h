@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/parser/parse.h"
 #include "common/value.h"
 #include "storage/record/record.h"
+#include "storage/record/record_helper.h"
 
 class Table;
 
@@ -193,11 +194,23 @@ public:
       return RC::INVALID_ARGUMENT;
     }
 
-    FieldExpr       *field_expr = speces_[index];
-    const FieldMeta *field_meta = field_expr->field().meta();
+    const FieldMeta *field_meta = speces_[index]->field().meta();
+
+    if (RecordHelper::is_field_null(*record_, index)) {
+      // --- 日志增强 ---
+      LOG_TRACE("RowTuple::cell_at: Field '%s' (index %d) is NULL from bitmap.", field_meta->name(), index);
+      cell = Value::CreateNullValue(field_meta->type());
+      return RC::SUCCESS;
+    }
+
+    // --- 日志增强 ---
+    LOG_TRACE("RowTuple::cell_at: Field '%s' (index %d) is NOT NULL from bitmap.", field_meta->name(), index);
+    
+    // 如果字段不为 NULL，则执行原有逻辑
     cell.reset();
     cell.set_type(field_meta->type());
-    cell.set_data(this->record_->data() + field_meta->offset(), field_meta->len());
+    char* field_data = RecordHelper::get_field_data(*record_, *field_meta);
+    cell.set_data(field_data, field_meta->len());
     return RC::SUCCESS;
   }
 

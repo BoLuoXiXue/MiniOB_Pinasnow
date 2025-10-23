@@ -36,26 +36,43 @@ int FloatType::compare(const Column &left, const Column &right, int left_idx, in
 
 RC FloatType::add(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_float(left.get_float() + right.get_float());
   return RC::SUCCESS;
 }
+
 RC FloatType::subtract(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_float(left.get_float() - right.get_float());
   return RC::SUCCESS;
 }
+
 RC FloatType::multiply(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_float(left.get_float() * right.get_float());
   return RC::SUCCESS;
 }
 
 RC FloatType::divide(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   if (right.get_float() > -EPSILON && right.get_float() < EPSILON) {
-    // NOTE:
-    // 设置为浮点数最大值是不正确的。通常的做法是设置为NULL，但是当前的miniob没有NULL概念，所以这里设置为浮点数最大值。
-    result.set_float(numeric_limits<float>::max());
+    // MODIFY original logic: now we can return a proper NULL on division by zero.
+    result = Value::CreateNullValue(result.attr_type());
   } else {
     result.set_float(left.get_float() / right.get_float());
   }
@@ -64,6 +81,10 @@ RC FloatType::divide(const Value &left, const Value &right, Value &result) const
 
 RC FloatType::negative(const Value &val, Value &result) const
 {
+  if (val.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_float(-val.get_float());
   return RC::SUCCESS;
 }
@@ -91,4 +112,30 @@ RC FloatType::to_string(const Value &val, string &result) const
   ss << common::double_to_str(val.value_.float_value_);
   result = ss.str();
   return RC::SUCCESS;
+}
+
+RC FloatType::cast_to(const Value &val, AttrType type, Value &result) const
+{
+  // 如果输入的值是 NULL，则转换结果也必须是 NULL
+  if (val.is_null()) {
+    result = Value::CreateNullValue(type);
+    return RC::SUCCESS;
+  }
+
+  switch (type) {
+    case AttrType::INTS: {
+      int int_value = static_cast<int>(val.get_float());
+      result.set_int(int_value);
+      return RC::SUCCESS;
+    }
+    default: {
+      // 如果目标类型与当前类型相同，直接赋值
+      if (type == attr_type_) {
+        result = val;
+        return RC::SUCCESS;
+      }
+      LOG_WARN("unsupported cast from FLOAT to type %d", type);
+      return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+    }
+  }
 }

@@ -118,6 +118,12 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         GE
         NE
 
+// --- null 新增代码块开始 ---
+%token  NULL_T
+%token  NOT_T
+%token  IS_T
+// --- null 新增代码块结束 ---
+
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
 %union {
   ParsedSqlNode *                            sql_node;
@@ -204,7 +210,11 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <sql_node>            command_wrapper
 // commands should be a list but I use a single command instead
 %type <sql_node>            commands
+// null 新增: 为 opt_null_def 规则定义返回类型
+%type <number>              opt_null_def
+// null 新增代码块结束
 
+%left IS_T      // 新增: 为 IS_T 定义最低的优先级
 %left '+' '-'
 %left '*' '/'
 %right UMINUS
@@ -358,21 +368,41 @@ attr_def_list:
     ;
     
 attr_def:
-    ID type LBRACE number RBRACE 
+    // null 修改: 在 RBRACE 之后，动作代码块 左大括号 之前，添加 opt_null_def
+    ID type LBRACE number RBRACE opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = $4;
+      $$->is_nullable = ($6 != 0); // 新增: $6 来自 opt_null_def 规则
     }
-    | ID type
+    // null 修改: 在 type 之后，动作代码块 左大括号 之前，添加 opt_null_def
+    | ID type opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = 4;
+      $$->is_nullable = ($3 != 0); // 新增: $3 来自 opt_null_def 规则
     }
     ;
+// 新增: opt_null_def 规则
+opt_null_def:
+    /* empty */
+    {
+      $$ = 1; // 默认为 1 (true)，即允许为 NULL
+    }
+    | NULL_T
+    {
+      $$ = 1; // 显式声明 NULL，$$ = 1 (true)
+    }
+    | NOT_T NULL_T
+    {
+      $$ = 0; // 声明 NOT NULL，$$ = 0 (false)
+    }
+    ;
+
 number:
     NUMBER {$$ = $1;}
     ;
@@ -445,6 +475,12 @@ value:
       char *tmp = common::substr($1,1,strlen($1)-2);
       $$ = new Value(tmp);
       free(tmp);
+    }
+    | NULL_T {
+      // 当解析到 NULL 关键字时，创建一个 NULL 值的 Value 对象
+      // 我们在第一阶段已经实现了 Value::CreateNullValue
+      $$ = new Value(Value::CreateNullValue(AttrType::UNDEFINED));
+      @$ = @1; // 保持位置跟踪的一致性
     }
     ;
 storage_format:
@@ -532,6 +568,8 @@ expression_list:
       $$->emplace($$->begin(), $1);
     }
     ;
+
+// 修改: expression 规则以支持 IS NULL / IS NOT NULL
 expression:
     expression '+' expression {
       $$ = create_arithmetic_expression(ArithmeticExpr::Type::ADD, $1, $3, sql_string, &@$);
@@ -569,6 +607,18 @@ expression:
     | aggregate_expression {
       $$ = $1;
     }
+    // --- null 新增代码块开始 ---
+    | expression IS_T NULL_T
+    {
+      $$ = new IsNullExpr(std::unique_ptr<Expression>($1), false);
+      $$->set_name(token_name(sql_string, &@$));
+    }
+    | expression IS_T NOT_T NULL_T
+    {
+      $$ = new IsNullExpr(std::unique_ptr<Expression>($1), true);
+      $$->set_name(token_name(sql_string, &@$));
+    }
+    // --- null 新增代码块结束 ---
     ;
 
 aggregate_expression:

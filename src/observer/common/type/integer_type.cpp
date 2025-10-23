@@ -39,6 +39,11 @@ int IntegerType::compare(const Column &left, const Column &right, int left_idx, 
 
 RC IntegerType::cast_to(const Value &val, AttrType type, Value &result) const
 {
+  if (val.is_null()) {
+    result = Value::CreateNullValue(type);
+    return RC::SUCCESS;
+  }
+  
   switch (type) {
   case AttrType::FLOATS: {
     float float_value = val.get_int();
@@ -53,24 +58,40 @@ RC IntegerType::cast_to(const Value &val, AttrType type, Value &result) const
 
 RC IntegerType::add(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_int(left.get_int() + right.get_int());
   return RC::SUCCESS;
 }
 
 RC IntegerType::subtract(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_int(left.get_int() - right.get_int());
   return RC::SUCCESS;
 }
 
 RC IntegerType::multiply(const Value &left, const Value &right, Value &result) const
 {
+  if (left.is_null() || right.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_int(left.get_int() * right.get_int());
   return RC::SUCCESS;
 }
 
 RC IntegerType::negative(const Value &val, Value &result) const
 {
+  if (val.is_null()) {
+    result = Value::CreateNullValue(result.attr_type());
+    return RC::SUCCESS;
+  }
   result.set_int(-val.get_int());
   return RC::SUCCESS;
 }

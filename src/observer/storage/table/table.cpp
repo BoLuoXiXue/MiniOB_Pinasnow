@@ -213,40 +213,76 @@ const TableMeta &Table::table_meta() const { return table_meta_; }
 RC Table::make_record(int value_num, const Value *values, Record &record)
 {
   RC rc = RC::SUCCESS;
-  // 检查字段类型是否一致
-  if (value_num + table_meta_.sys_field_num() != table_meta_.field_num()) {
+  // 检查字段数量是否匹配
+  if (value_num + table_meta_.sys_field_num() != table_meta_.field_num()) { //
     LOG_WARN("Input values don't match the table's schema, table name:%s", table_meta_.name());
     return RC::SCHEMA_FIELD_MISSING;
   }
 
-  const int normal_field_start_index = table_meta_.sys_field_num();
-  // 复制所有字段的值
-  int   record_size = table_meta_.record_size();
-  char *record_data = (char *)malloc(record_size);
-  memset(record_data, 0, record_size);
+  const int normal_field_start_index = table_meta_.sys_field_num(); //
+  int   record_size = table_meta_.record_size(); //
+  char *record_data = (char *)malloc(record_size); //
+  if (record_data == nullptr) {
+      LOG_WARN("failed to allocate memory for record data. size=%d", record_size);
+      return RC::NOMEM;
+  }
+  memset(record_data, 0, record_size); //
+
+  // 将 record_data 包装进一个临时的 Record 对象，以便使用 RecordHelper
+  Record temp_record;
+  temp_record.set_data(record_data, record_size);
 
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
-    const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
+    const int field_index = i + normal_field_start_index;
+    const FieldMeta *field = table_meta_.field(field_index);
     const Value &    value = values[i];
-    if (field->type() != value.attr_type()) {
-      Value real_value;
-      rc = Value::cast_to(value, field->type(), real_value);
-      if (OB_FAIL(rc)) {
-        LOG_WARN("failed to cast value. table name:%s,field name:%s,value:%s ",
-            table_meta_.name(), field->name(), value.to_string().c_str());
+
+    if (value.is_null()) {
+      // --- 日志增强 ---
+      LOG_TRACE("make_record: Field '%s' (index %d) is NULL.", field->name(), field_index);
+      
+      if (!field->is_nullable()) {
+        LOG_WARN("Cannot insert NULL into non-nullable column. table_name:%s, field_name:%s", //
+                 table_meta_.name(), field->name());
+        rc = RC::SCHEMA_FIELD_TYPE_MISMATCH; // 若果字段不允许为NULL，则报错
         break;
       }
-      rc = set_value_to_record(record_data, real_value, field);
+      
+      // --- 核心修正 ---
+      // 显式地在 Null Bitmap 中标记此字段为 NULL
+      RecordHelper::set_field_null(temp_record, field_index, true);
+      // --- 日志增强 ---
+      LOG_TRACE("make_record: Set null bit for field index %d.", field_index);
+      
+      // 不需要再执行 continue，因为我们已经完成了对 NULL 值的处理
     } else {
-      rc = set_value_to_record(record_data, value, field);
+      // --- 日志增强 ---
+      LOG_TRACE("make_record: Field '%s' (index %d) is NOT NULL. Value: %s", 
+                field->name(), field_index, value.to_string().c_str());
+
+      // 如果字段类型不匹配，先进行类型转换
+      if (field->type() != value.attr_type()) {
+        Value real_value;
+        rc = Value::cast_to(value, field->type(), real_value);
+        if (OB_FAIL(rc)) {
+          LOG_WARN("failed to cast value. table name:%s,field name:%s,value:%s ", //
+              table_meta_.name(), field->name(), value.to_string().c_str());
+          break;
+        }
+        rc = set_value_to_record(record_data, real_value, field);
+      } else {
+        rc = set_value_to_record(record_data, value, field);
+      }
     }
   }
+
   if (OB_FAIL(rc)) {
-    LOG_WARN("failed to make record. table name:%s", table_meta_.name());
+    LOG_WARN("failed to make record. table name:%s", table_meta_.name()); //
     free(record_data);
     return rc;
   }
 
+  // 设置最终的 record 对象，所有权从 temp_record 转移
   record.set_data_owner(record_data, record_size);
   return RC::SUCCESS;
 }

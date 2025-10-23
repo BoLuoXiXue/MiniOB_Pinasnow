@@ -52,7 +52,9 @@ RC PredicatePhysicalOperator::next()
       return rc;
     }
 
-    if (value.get_boolean()) {
+    // 修改: 只有当结果明确为 true 时才返回该行
+    // 如果 value.is_null() 为 true (UNKNOWN)，或者 value.get_boolean() 为 false，都继续循环以过滤掉该行
+    if (!value.is_null() && value.get_boolean()) {
       return rc;
     }
   }

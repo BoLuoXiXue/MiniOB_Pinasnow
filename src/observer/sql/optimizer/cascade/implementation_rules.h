@@ -29,6 +29,18 @@ public:
 // };
 
 /**
+ * @brief Rule transforms LogicalGet with IS NULL predicate -> PhysicalIndexScan
+ */
+class GetToIndexScanOnNullRule : public Rule
+{
+public:
+  GetToIndexScanOnNullRule();
+
+  void transform(OperatorNode *input, std::vector<std::unique_ptr<OperatorNode>> *transformed,
+                 OptimizerContext *context) const override;
+};
+
+/**
  * Rule transforms Logical Projection -> Physical Projection
  */
 class LogicalProjectionToProjection : public Rule

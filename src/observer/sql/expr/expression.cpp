@@ -209,6 +209,14 @@ RC ComparisonExpr::get_value(const Tuple &tuple, Value &value) const
     return rc;
   }
 
+  // --- null 新增代码块开始 ---
+  // 核心三值逻辑：任何与 NULL 的比较结果都是 UNKNOWN (用 NULL Value 表示)
+  if (left_value.is_null() || right_value.is_null()) {
+    value = Value::CreateNullValue(AttrType::BOOLEANS);
+    return RC::SUCCESS;
+  }
+  // --- null 新增代码块结束 ---
+
   bool bool_value = false;
 
   rc = compare_value(left_value, right_value, bool_value);
@@ -627,4 +635,28 @@ RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &ty
     rc = RC::INVALID_ARGUMENT;
   }
   return rc;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// IsNullExpr
+////////////////////////////////////////////////////////////////////////////////
+IsNullExpr::IsNullExpr(unique_ptr<Expression> child, bool is_not)
+    : child_(std::move(child)), is_not_(is_not)
+{}
+
+unique_ptr<Expression> IsNullExpr::copy() const
+{
+  return make_unique<IsNullExpr>(child_->copy(), is_not_);
+}
+
+RC IsNullExpr::get_value(const Tuple &tuple, Value &result) const
+{
+  Value child_value;
+  RC rc = child_->get_value(tuple, child_value);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+  bool is_actually_null = child_value.is_null();
+  result.set_boolean(is_not_ ? !is_actually_null : is_actually_null);
+  return RC::SUCCESS;
 }

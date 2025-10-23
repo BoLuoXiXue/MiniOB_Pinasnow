@@ -1262,20 +1262,54 @@ RC BplusTreeHandler::crabing_protocal_fetch_page(
 RC BplusTreeHandler::insert_entry_into_leaf_node(BplusTreeMiniTransaction &mtr, Frame *frame, const char *key, const RID *rid)
 {
   LeafIndexNodeHandler leaf_node(mtr, file_header_, frame);
-  bool                 exists          = false;  // 该数据是否已经存在指定的叶子节点中了
-  int                  insert_position = leaf_node.lookup(key_comparator_, key, &exists);
-  if (exists) {
-    LOG_TRACE("entry exists");
-    return RC::RECORD_DUPLICATE_KEY;
+  bool exists = false;  // 该数据是否已经存在指定的叶子节点中了
+
+  // --- 新增代码块（占位）开始 ---
+  // 判断当前索引是否是唯一索引，并且插入的键是否代表 NULL
+  // TODO: 需要一种方法来判断 BplusTreeHandler 是否代表唯一索引。
+  //       假设我们有一个成员 bool is_unique_ 或通过 file_header_ 判断。
+  //       并且需要一种方法判断 key 是否代表 NULL。
+  //       假设 key 的前 file_header_.attr_length 字节全为0 代表 NULL（这只是占位示例）。
+  bool skip_uniqueness_check = false;
+  /*
+  if (file_header_.is_unique) { // 假设存在 is_unique 标志
+    bool is_key_null = true;
+    for (int i = 0; i < file_header_.attr_length; ++i) {
+      if (key[i] != 0) {
+        is_key_null = false;
+        break;
+      }
+    }
+    if (is_key_null) {
+      skip_uniqueness_check = true;
+    }
+  }
+  */
+  // --- 新增代码块（占位）结束 ---
+
+  // 先查找插入位置。只有在不跳过唯一性检查时同时检查是否已存在。
+  int insert_position;
+  if (!skip_uniqueness_check) {
+    insert_position = leaf_node.lookup(key_comparator_, key, &exists);
+    // 逻辑修正：如果键已存在且不应跳过唯一性检查，应立即返回重复键错误
+    if (exists) {
+      LOG_TRACE("entry exists");
+      return RC::RECORD_DUPLICATE_KEY;
+    }
+  } else {
+    // 跳过唯一性检查（例如 UNIQUE 索引且键表示 NULL 的情况），只查找插入位置
+    insert_position = leaf_node.lookup(key_comparator_, key, nullptr);
+    exists = false; // 强制为 false，允许插入
   }
 
+  // 节点如果有空间，直接插入
   if (leaf_node.size() < leaf_node.max_size()) {
     leaf_node.insert(insert_position, key, (const char *)rid);
     frame->mark_dirty();
-    // disk_buffer_pool_->unpin_page(frame); // unpin pages 由latch memo 来操作
     return RC::SUCCESS;
   }
 
+  // 到这里说明节点已满且键不存在（或允许重复），需要分裂后插入
   Frame *new_frame = nullptr;
   RC     rc        = split<LeafIndexNodeHandler>(mtr, frame, new_frame);
   if (OB_FAIL(rc)) {
@@ -1283,17 +1317,23 @@ RC BplusTreeHandler::insert_entry_into_leaf_node(BplusTreeMiniTransaction &mtr, 
     return rc;
   }
 
+  // 在新节点上完成必要的链表/父指针调整，并把要插入的项放到正确的节点中
   LeafIndexNodeHandler new_index_node(mtr, file_header_, new_frame);
   new_index_node.set_next_page(leaf_node.next_page());
   new_index_node.set_parent_page_num(leaf_node.parent_page_num());
   leaf_node.set_next_page(new_frame->page_num());
 
+  // insert_position 是基于分裂前叶子的定位索引。
+  // 分裂后，原叶子保留前半部分，新叶子为后半部分，因此根据 insert_position 决定插入到哪边。
   if (insert_position < leaf_node.size()) {
     leaf_node.insert(insert_position, key, (const char *)rid);
+    frame->mark_dirty();
   } else {
     new_index_node.insert(insert_position - leaf_node.size(), key, (const char *)rid);
+    new_frame->mark_dirty();
   }
 
+  // 将新子节点的第一个 key 推到父节点
   return insert_entry_into_parent(mtr, frame, new_frame, new_index_node.key_at(0));
 }
 

@@ -47,6 +47,7 @@ enum class ExprType
   CONJUNCTION,  ///< 多个表达式使用同一种关系(AND或OR)来联结
   ARITHMETIC,   ///< 算术运算
   AGGREGATION,  ///< 聚合运算
+  IS_NULL,
 };
 
 /**
@@ -527,4 +528,34 @@ public:
 private:
   Type                   aggregate_type_;
   unique_ptr<Expression> child_;
+};
+
+/**
+ * @brief IS NULL / IS NOT NULL 表达式
+ * @ingroup Expression
+ */
+class IsNullExpr : public Expression
+{
+public:
+  IsNullExpr(unique_ptr<Expression> child, bool is_not);
+  virtual ~IsNullExpr() = default;
+
+  // --- 实现基类所有纯虚函数 ---
+
+  unique_ptr<Expression> copy() const override;
+
+  RC get_value(const Tuple &tuple, Value &result) const override;
+  
+  ExprType type() const override { return ExprType::IS_NULL; }
+
+  AttrType value_type() const override { return AttrType::BOOLEANS; }
+
+  // --- 其他成员函数 ---
+  
+  const unique_ptr<Expression> &child() const { return child_; }
+  bool is_not() const { return is_not_; }
+  
+private:
+  unique_ptr<Expression> child_;
+  bool is_not_;
 };

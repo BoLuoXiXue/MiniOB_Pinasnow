@@ -28,8 +28,29 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
 
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
+  // 如果输入的值是 NULL，则转换结果也必须是 NULL
+  if (val.is_null()) {
+    result = Value::CreateNullValue(type);
+    return RC::SUCCESS;
+  }
+
+  // 此处 val 的类型保证是 CHARS
   switch (type) {
-    default: return RC::UNIMPLEMENTED;
+    case AttrType::INTS:
+      // Value::get_int() 内部已经包含了从 string 到 int 的转换逻辑
+      result.set_int(val.get_int());
+      break;
+    case AttrType::FLOATS:  
+      // Value::get_float() 内部已经包含了从 string 到 float 的转换逻辑
+      result.set_float(val.get_float());
+      break;
+    case AttrType::CHARS:
+      // 同类型转换，直接赋值
+      result = val;
+      break;
+    default:
+      LOG_WARN("unsupported cast from CHARS to type %d", type);
+      return RC::UNIMPLEMENTED;
   }
   return RC::SUCCESS;
 }

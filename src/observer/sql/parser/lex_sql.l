@@ -81,6 +81,10 @@ QUOTE            [\'\"]
 {DIGIT}+                           yylval->number=atoi(yytext); RETURN_TOKEN(NUMBER);
 {DIGIT}+{DOT}{DIGIT}+              yylval->floats=(float)(atof(yytext)); RETURN_TOKEN(FLOAT);
 
+NULL                                    RETURN_TOKEN(NULL_T);
+NOT                                     RETURN_TOKEN(NOT_T);
+IS                                      RETURN_TOKEN(IS_T);
+
 ";"                                     RETURN_TOKEN(SEMICOLON);
 {DOT}                                   RETURN_TOKEN(DOT);
 EXIT                                    RETURN_TOKEN(EXIT);

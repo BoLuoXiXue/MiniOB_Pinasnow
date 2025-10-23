@@ -90,8 +90,8 @@ RC TableScanPhysicalOperator::filter(RowTuple &tuple, bool &result)
       return rc;
     }
 
-    bool tmp_result = value.get_boolean();
-    if (!tmp_result) {
+    // 修改: 如果结果是 NULL (UNKNOWN) 或 false，则过滤失败
+    if (value.is_null() || !value.get_boolean()) {
       result = false;
       return rc;
     }

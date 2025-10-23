@@ -28,6 +28,13 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/scalar_group_by_physical_operator.h"
 #include "sql/operator/hash_group_by_physical_operator.h"
 
+// --- 新增 includes ---
+#include "sql/operator/index_scan_physical_operator.h"
+#include "storage/index/index.h"
+#include "storage/table/table.h"
+// IsNullExpr 定义在 yacc_sql.y 中，需要包含其生成的头文件
+#include "sql/parser/yacc_sql.hpp"
+
 // -------------------------------------------------------------------------------------------------
 // PhysicalSeqScan
 // -------------------------------------------------------------------------------------------------
@@ -81,6 +88,77 @@ void LogicalProjectionToProjection::transform(OperatorNode* input,
 
   transformed->emplace_back(std::move(project_operator));
 }
+
+// --- 新增代码块开始 ---
+// -------------------------------------------------------------------------------------------------
+// GetToIndexScanOnNullRule
+// -------------------------------------------------------------------------------------------------
+GetToIndexScanOnNullRule::GetToIndexScanOnNullRule()
+{
+  type_ = RuleType::GET_TO_INDEX_SCAN;
+  // 定义匹配模式：匹配一个 LOGICALGET 操作符
+  match_pattern_ = unique_ptr<Pattern>(new Pattern(OpType::LOGICALGET));
+}
+
+void GetToIndexScanOnNullRule::transform(OperatorNode *input,
+                                         std::vector<std::unique_ptr<OperatorNode>> *transformed,
+                                         OptimizerContext *context) const
+{
+  LOG_DEBUG("Applying GetToIndexScanOnNullRule");
+  auto *get_op = static_cast<TableGetLogicalOperator *>(input);
+  Table *table = get_op->table();
+
+  // 遍历谓词，查找 "column IS NULL" 形式，且该 column 上有索引
+  for (const auto &pred : get_op->predicates()) {
+    // 检查是否是 IS NULL 表达式
+    if (pred->type() == ExprType::IS_NULL) {
+      auto *is_null_expr = static_cast<const IsNullExpr *>(pred.get());
+
+      // 检查是否是 IS NULL (而不是 IS NOT NULL)
+      if (!is_null_expr->is_not()) {
+        // const Expression *child_expr = is_null_expr->child();
+        const Expression *child_expr = is_null_expr->child().get();
+        // 检查子表达式是否是简单的字段引用
+        if (child_expr->type() == ExprType::FIELD) {
+          auto *field_expr = static_cast<const FieldExpr *>(child_expr);
+          const char *field_name = field_expr->field_name();
+
+          // 检查该字段上是否有索引
+          Index *index = table->find_index_by_field(field_name);
+          if (index != nullptr) {
+            LOG_DEBUG("Found index '%s' for IS NULL on field '%s'", index->index_meta().name(), field_name);
+
+            // 创建 NULL 值作为扫描边界
+            Value null_bound = Value::CreateNullValue(field_expr->value_type());
+
+            // 创建 IndexScanPhysicalOperator
+            // 扫描范围是 [NULL, NULL] (包含)，利用 NULL 是最小值
+            auto index_scan = make_unique<IndexScanPhysicalOperator>(
+                table, index, get_op->read_write_mode(),
+                &null_bound, true, // left_bound = NULL, left_inclusive = true
+                &null_bound, true  // right_bound = NULL, right_inclusive = true
+            );
+
+            // 规范做法：将逻辑算子的所有谓词都复制到物理算子
+            // IndexScan 会先利用索引缩小范围，然后对结果应用所有谓词进行精确过滤
+            vector<unique_ptr<Expression>> phys_preds;
+            for (const auto &p : get_op->predicates()) {
+              phys_preds.push_back(p->copy());
+            }
+            index_scan->set_predicates(std::move(phys_preds));
+
+            transformed->emplace_back(std::move(index_scan));
+
+            // 成功应用规则，一个 LogicalGet 只应用一次索引扫描规则，结束
+            return;
+          }
+        }
+      }
+    }
+  }
+  LOG_DEBUG("GetToIndexScanOnNullRule did not apply");
+}
+// --- 新增代码块结束 ---
 
 // -------------------------------------------------------------------------------------------------
 // PhysicalInsert
