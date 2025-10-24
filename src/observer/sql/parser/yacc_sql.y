@@ -444,6 +444,7 @@ value:
       @$ = @1;
     }
     |SSS {
+      // common::substr 分配内存提取下标1到length-2的子串，去掉引号
       char *tmp = common::substr($1,1,strlen($1)-2);
       $$ = new Value(tmp);
       free(tmp);

@@ -79,6 +79,7 @@ public:
    */
   SessionEvent *current_request() const;
 
+  // 四种 SQL 执行相关设置，均通过 set variable 语句设置，默认值见成员变量初始化
   void set_sql_debug(bool sql_debug) { sql_debug_ = sql_debug; }
   bool sql_debug_on() const { return sql_debug_; }
 

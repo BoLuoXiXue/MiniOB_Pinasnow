@@ -58,11 +58,10 @@ RC Stmt::create_stmt(Db *db, ParsedSqlNode &sql_node, Stmt *&stmt)
     case SCF_DELETE: {
       return DeleteStmt::create(db, sql_node.deletion, stmt);
     }
-    // vvvvvvvvvv 2. 新增 UPDATE 处理分支 vvvvvvvvvv
+    // 新增 UPDATE 处理分支
     case SCF_UPDATE: {
       return UpdateStmt::create(db, sql_node.update, stmt);
     }
-    // ^^^^^^^^^^ 2. 新增 UPDATE 处理分支 ^^^^^^^^^^
     case SCF_SELECT: {
       return SelectStmt::create(db, sql_node.selection, stmt);
     }
@@ -79,7 +78,7 @@ RC Stmt::create_stmt(Db *db, ParsedSqlNode &sql_node, Stmt *&stmt)
       return CreateTableStmt::create(db, sql_node.create_table, stmt);
     }
 
-    // 在此处添加新的 case
+    // 新增 DROP TABLE 处理分支
     case SCF_DROP_TABLE: {
       return DropTableStmt::create(db, sql_node.drop_table, stmt);
     }

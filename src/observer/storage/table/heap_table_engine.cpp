@@ -314,7 +314,9 @@ RC HeapTableEngine::init()
 RC HeapTableEngine::open()
 {
   RC rc = RC::SUCCESS;
+  // init 打开数据文件（将数据文件与 DiskBufferPool 关联并加载文件头页）并创建和初始化 record handler
   init();
+  // 打开所有索引文件并将索引对象加入到 indexes_ 中
   const int index_num = table_meta_->index_num();
   for (int i = 0; i < index_num; i++) {
     const IndexMeta *index_meta = table_meta_->index(i);

@@ -95,6 +95,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
     Table           *table = nullptr;
     const FieldMeta *field = nullptr;
     rc                     = get_table_and_field(db, default_table, tables, condition.left_attr, table, field);
+    // 检测字段是否在对应表中存在
     if (rc != RC::SUCCESS) {
       LOG_WARN("cannot find attr");
       return rc;

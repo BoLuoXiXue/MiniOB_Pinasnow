@@ -150,6 +150,7 @@ RC Db::init(const char *name, const char *dbpath, const char *trx_kit_name, cons
   return rc;
 }
 
+// span 内存中一段连续数据的“视图”或“引用”，不拥有数据的所有权且轻量，灵活/安全/高效地操作数据，作为函数参数可以接受 vector、C风格数组、array等多种数据结构
 RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attributes, const vector<string>& primary_keys, const StorageFormat storage_format)
 {
   RC rc = RC::SUCCESS;
