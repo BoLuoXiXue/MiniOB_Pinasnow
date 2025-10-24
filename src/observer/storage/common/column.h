@@ -16,7 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/common/vector_buffer.h"
 
 /**
- * @brief A column contains multiple values in contiguous memory with a specified type.
+ * @brief A column contains multiple values in contiguous memory with a specified type. 用以支持向量化的列存数据结构
  */
 // TODO: `Column` currently only support fixed-length type.
 class Column
@@ -25,7 +25,7 @@ public:
   enum class Type
   {
     NORMAL_COLUMN,   /// Normal column represents a list of fixed-length values
-    CONSTANT_COLUMN  /// Constant column represents a single value
+    CONSTANT_COLUMN  /// Constant column represents a single value，即 data_ 中可能只存储一个值，count_ 表示该值的重复次数，不必每行都存储一份
   };
 
   Column() = default;
@@ -133,7 +133,7 @@ private:
   int count_ = 0;
   /// 当前容量，count_ <= capacity_
   int capacity_ = 0;
-  /// 是否拥有内存
+  /// 是否拥有内存，用于区分引用与拥有关系，一个 Column 可以引用另一个 Column 的数据而不拥有它，此时析构时不释放内存
   bool own_ = true;
   /// 列属性类型
   AttrType attr_type_ = AttrType::UNDEFINED;

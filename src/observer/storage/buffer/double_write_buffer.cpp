@@ -75,6 +75,9 @@ RC DiskDoubleWriteBuffer::open_file(const char *filename)
 
 RC DiskDoubleWriteBuffer::flush_page()
 {
+  // write 系统调用函数一般只是将数据从程序的内存复制到操作系统的内核/文件系统缓冲区（Page Cache）
+  // sync 将文件系统缓冲区中所有被修改的、尚未写入磁盘的数据，强制性地、同步地写入到底层存储设备
+  // 可以考虑 fsync ，只同步特定文件的相关缓冲区
   sync();
 
   for (const auto &pair : dblwr_pages_) {

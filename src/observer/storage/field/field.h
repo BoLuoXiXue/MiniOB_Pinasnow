@@ -18,7 +18,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/table/table.h"
 
 /**
- * @brief 字段
+ * @brief 字段，用于给上层记录提供一些操作，实际上就是Table和FieldMeta的组合
  *
  */
 class Field
@@ -40,8 +40,9 @@ public:
   void set_field(const FieldMeta *field) { this->field_ = field; }
 
   void set_int(Record &record, int value);
+  // 根据字段元数据，从记录中获取整型字段值
   int  get_int(const Record &record);
-
+  // 根据字段元数据，从记录中获取字符串指针
   const char *get_data(const Record &record);
 
 private:

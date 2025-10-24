@@ -11,6 +11,7 @@ CMAKE_COMMAND="cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 --log-level=STATUS"
 # 可选项：
 # 1、使编译出的程序支持并发：
 # CMAKE_COMMAND="$CMAKE_COMMAND -DCONCURRENCY=ON"
+# 若关闭则所有的加锁和解锁函数均为空实现
 # 2、在最外层 CMakeLists.txt 中默认开启 ASAN 支持
 # 其余选项参考 CMakeLists.txt 中的选项定义
 

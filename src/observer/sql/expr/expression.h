@@ -36,7 +36,7 @@ class Tuple;
 enum class ExprType
 {
   NONE,
-  STAR,                 ///< 星号，表示所有字段
+  STAR,                 ///< 星号，表示所有字段，即 select * from ...
   UNBOUND_FIELD,        ///< 未绑定的字段，需要在resolver阶段解析为FieldExpr
   UNBOUND_AGGREGATION,  ///< 未绑定的聚合函数，需要在resolver阶段解析为AggregateExpr
 

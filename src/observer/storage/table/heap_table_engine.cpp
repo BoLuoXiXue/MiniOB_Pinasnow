@@ -46,6 +46,7 @@ RC HeapTableEngine::insert_record(Record &record)
   }
 
   rc = insert_entry_of_indexes(record.data(), record.rid());
+  // 唯一索引？？？
   if (rc != RC::SUCCESS) {  // 可能出现了键值重复
     RC rc2 = delete_entry_of_indexes(record.data(), record.rid(), false /*error_on_not_exists*/);
     if (rc2 != RC::SUCCESS) {

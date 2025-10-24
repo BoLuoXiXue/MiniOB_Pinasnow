@@ -36,6 +36,7 @@ RC OptimizeStage::handle_request(SQLStageEvent *sql_event)
 
   RC rc = create_logical_plan(sql_event, logical_operator);
   if (rc != RC::SUCCESS) {
+    // 对于不支持的语句类型，即 UNIMPLEMENTED，不打印日志，直接返回，这些语句通常是 DDL 语句等命令执行类型语句，DQL 和 DML 语句才需要生成执行计划
     if (rc != RC::UNIMPLEMENTED) {
       LOG_WARN("failed to create logical plan. rc=%s", strrc(rc));
     }
@@ -56,6 +57,7 @@ RC OptimizeStage::handle_request(SQLStageEvent *sql_event)
   Optimizer optimizer;
   // TODO: error handle
   unique_ptr<PhysicalOperator> physical_operator;
+  // Cascade 是一个数据库查询优化器框架，用于构建成本模型驱动的查询优化器 (Cost-Based Optimizer, CBO)
   if (sql_event->session_event()->session()->use_cascade()) {
     physical_operator = optimizer.optimize(logical_operator.get());
     if (!physical_operator) {

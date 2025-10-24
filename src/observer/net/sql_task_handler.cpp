@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 RC SqlTaskHandler::handle_event(Communicator *communicator)
 {
   SessionEvent *event = nullptr;
+  // 读取命令，设置 SessionEvent
   RC rc = communicator->read_event(event);
   if (OB_FAIL(rc)) {
     return rc;
@@ -42,6 +43,7 @@ RC SqlTaskHandler::handle_event(Communicator *communicator)
 
   bool need_disconnect = false;
 
+  // 在 communicator 中调用对应算子的 next 函数获得结果并返回给客户端
   rc = communicator->write_result(event, need_disconnect);
   LOG_INFO("write result return %s", strrc(rc));
   event->session()->set_current_request(nullptr);

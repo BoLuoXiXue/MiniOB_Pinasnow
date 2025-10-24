@@ -221,14 +221,14 @@ public:
   RC allocate_page(Frame **frame);
 
   /**
-   * @brief 释放某个页面，将此页面设置为未分配状态
+   * @brief 释放某个页面内存，将此页面设置为未分配状态，即从文件中回收该页面
    *
    * @param page_num 待释放的页面
    */
   RC dispose_page(PageNum page_num);
 
   /**
-   * @brief 释放指定文件关联的页的内存
+   * @brief 释放指定文件关联的页的内存，
    * 如果已经脏， 则刷到磁盘，除了pinned page
    */
   RC purge_page(PageNum page_num);

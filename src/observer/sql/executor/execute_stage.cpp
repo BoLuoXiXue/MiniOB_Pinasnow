@@ -30,6 +30,7 @@ RC ExecuteStage::handle_request(SQLStageEvent *sql_event)
   RC rc = RC::SUCCESS;
 
   const unique_ptr<PhysicalOperator> &physical_operator = sql_event->physical_operator();
+  // 执行物理执行计划，对应 DML 和 DQL 语句
   if (physical_operator != nullptr) {
     return handle_request_with_physical_operator(sql_event);
   }
@@ -37,6 +38,7 @@ RC ExecuteStage::handle_request(SQLStageEvent *sql_event)
   SessionEvent *session_event = sql_event->session_event();
 
   Stmt *stmt = sql_event->stmt();
+  // 创建 CommandExecutor 来执行对应的命令，对应 DDL 语句和一些命令
   if (stmt != nullptr) {
     CommandExecutor command_executor;
     rc = command_executor.execute(sql_event);

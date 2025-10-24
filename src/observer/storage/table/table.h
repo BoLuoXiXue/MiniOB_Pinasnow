@@ -63,7 +63,7 @@ public:
       StorageEngine storage_engine);
 
   /**
-   * 打开一个表
+   * 打开一个表，将其元数据和数据文件打开并将元数据加载到内存中，还包括打开索引文件
    * @param meta_file 保存表元数据的文件完整路径
    * @param base_dir 表所在的文件夹，表记录数据文件、索引数据文件存放位置
    */
@@ -137,6 +137,7 @@ private:
   // DiskBufferPool    *data_buffer_pool_ = nullptr;  /// 数据文件关联的buffer pool
   // RecordFileHandler *record_handler_   = nullptr;  /// 记录操作
   // vector<Index *>    indexes_;
+  // 利用“表引擎”的抽象将表的逻辑概念与物理操作解耦，将底层的记录和索引管理交给表引擎去实现
   unique_ptr<TableEngine> engine_      = nullptr;
   LobFileHandler         *lob_handler_ = nullptr;
 };

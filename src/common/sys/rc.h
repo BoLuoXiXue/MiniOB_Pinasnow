@@ -15,7 +15,8 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 /**
- * @brief 这个文件定义函数返回码/错误码(Return Code)
+ * @brief 这个文件定义函数返回码/错误码(Return Code)，
+ * 使用 X-Macro 模式，将“数据列表”与“对数据的操作”分离开来，通过 DEFINE_RCS（RCS：Return Code Set）维护数据列表，然后通过 DEFINE_RC 的不同定义实现不同目的。
  * @enum RC
  */
 
@@ -90,7 +91,7 @@ enum class RC
 {
 #define DEFINE_RC(name) name,
   DEFINE_RCS
-#undef DEFINE_RC
+#undef DEFINE_RC // 取消宏定义，那么 DEFINE_RC 还可以被重新定义用于其他目的，这里是在 rc.cpp 中用于实现下面这些函数与
 };
 
 extern const char *strrc(RC rc);
