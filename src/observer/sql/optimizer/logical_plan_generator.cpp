@@ -89,23 +89,16 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
   unique_ptr<LogicalOperator> table_oper(nullptr);
   last_oper = &table_oper;
 
-  // vvvvvvvvvv START OF MODIFICATION vvvvvvvvvv
-  // 1. 废弃对 create_plan(FilterStmt*...) 的调用
-  // unique_ptr<LogicalOperator> predicate_oper;
-  // RC rc = create_plan(select_stmt->filter_stmt(), predicate_oper);
-  // if (OB_FAIL(rc)) {
-  //   LOG_WARN("failed to create predicate logical plan. rc=%s", strrc(rc));
-  //   return rc;
-  // }
-
-  // 2. 直接从 select_stmt 获取已经绑定并完成类型矫正的 where_clause
-  unique_ptr<LogicalOperator> predicate_oper = nullptr;
-  unique_ptr<Expression> where_clause = select_stmt->release_where_clause();
-  if (where_clause != nullptr) {
-      predicate_oper = make_unique<PredicateLogicalOperator>(std::move(where_clause));
-  }
+  // 恢复对 create_plan(FilterStmt*...) 的调用
+  unique_ptr<LogicalOperator> predicate_oper;
   RC rc = RC::SUCCESS;
-  // ^^^^^^^^^^ END OF MODIFICATION ^^^^^^^^^^
+  if (select_stmt->filter_stmt() != nullptr) {
+      rc = create_plan(select_stmt->filter_stmt(), predicate_oper);
+      if (OB_FAIL(rc)) {
+          LOG_WARN("failed to create predicate logical plan. rc=%s", strrc(rc));
+          return rc;
+      }
+  }
 
   const vector<Table *> &tables = select_stmt->tables();
   for (Table *table : tables) {
