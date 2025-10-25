@@ -74,3 +74,11 @@ RC LsmTableEngine::drop_physical_files()
   
   return RC::SUCCESS;
 }
+
+RC LsmTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+  // TODO: 将来需要为 LSM 存储引擎实现真正的更新逻辑。
+  // 目前，我们只返回 UNSUPPORTED 以便项目能够成功编译。
+  LOG_WARN("Update operation for LSM-Tree engine is not yet implemented.");
+  return RC::UNSUPPORTED;
+}

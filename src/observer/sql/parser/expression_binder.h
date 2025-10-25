@@ -59,7 +59,6 @@ private:
       unique_ptr<Expression> &arithmetic_expr, vector<unique_ptr<Expression>> &bound_expressions);
   RC bind_aggregate_expression(
       unique_ptr<Expression> &aggregate_expr, vector<unique_ptr<Expression>> &bound_expressions);
-  RC coerce_comparison_types(unique_ptr<Expression> &left, unique_ptr<Expression> &right);
 
 private:
   BinderContext &context_;

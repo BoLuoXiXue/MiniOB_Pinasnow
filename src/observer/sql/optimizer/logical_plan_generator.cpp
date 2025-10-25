@@ -365,26 +365,30 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
 
 RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
+  RC rc = RC::SUCCESS;
   Table *table = update_stmt->table();
-  // 从 stmt 中直接获取已经绑定好的表达式树
-  unique_ptr<Expression> where_clause = update_stmt->release_where_clause(); 
-
+  
   // 1. 创建 TableGet 算子以扫描表
-  unique_ptr<LogicalOperator> current_op(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
+  unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
 
   // 2. 如果有 WHERE 条件，创建 Predicate 算子
-  if (where_clause != nullptr) {
-    auto predicate_op = make_unique<PredicateLogicalOperator>(std::move(where_clause));
-    predicate_op->add_child(std::move(current_op));
-    current_op = std::move(predicate_op);
+  unique_ptr<LogicalOperator> predicate_oper;
+  FilterStmt *filter_stmt = update_stmt->filter_stmt();
+  rc = create_plan(filter_stmt, predicate_oper);
+  if (rc != RC::SUCCESS) {
+    return rc;
   }
 
   // 3. 创建 Update 算子
-  auto update_op = make_unique<UpdateLogicalOperator>(
-      table, update_stmt->updated_field(), update_stmt->new_value());
+unique_ptr<LogicalOperator> update_op(new UpdateLogicalOperator(table, update_stmt->updated_field(), update_stmt->new_value()));
   
-  update_op->add_child(std::move(current_op));
+  if (predicate_oper) {
+    predicate_oper->add_child(std::move(table_get_oper));
+    update_op->add_child(std::move(predicate_oper));
+  } else {
+    update_op->add_child(std::move(table_get_oper));
+  }
 
   logical_operator = std::move(update_op);
-  return RC::SUCCESS;
+  return rc;
 }

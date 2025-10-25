@@ -145,8 +145,7 @@ public:
 
   virtual RC insert_record(Table *table, Record &record)                         = 0;
   virtual RC delete_record(Table *table, Record &record)                         = 0;
-  // virtual RC update_record(Table *table, Record &old_record, Record &new_record) = 0;
-  virtual RC update_record(Table *table, const Record &old_record, Record &new_record) = 0; // 参数类型保持一致
+  virtual RC update_record(Table *table, Record &old_record, Record &new_record) = 0;
   virtual RC visit_record(Table *table, Record &record, ReadWriteMode mode)      = 0;
 
   virtual RC start_if_need() = 0;

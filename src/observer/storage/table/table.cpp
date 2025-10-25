@@ -190,6 +190,11 @@ RC Table::visit_record(const RID &rid, function<bool(Record &)> visitor)
   return engine_->visit_record(rid, visitor);
 }
 
+RC Table::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+  return engine_->update_record(old_record, new_record, trx);
+}
+
 RC Table::insert_record_with_trx(Record &record, Trx *trx)
 {
   return engine_->insert_record_with_trx(record, trx);
