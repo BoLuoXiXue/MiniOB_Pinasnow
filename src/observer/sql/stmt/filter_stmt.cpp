@@ -124,24 +124,22 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
     right_obj.init_value(condition.right_value);
   }
 
-  // --- 新增代码块开始 ---
   // 步骤 2: 在设置 FilterUnit 之前，进行集中的、规范的 NULL 类型推导
-  if (left_obj.is_attr && right_obj.is_value && right_obj.value.is_null() && right_obj.value.attr_type() == AttrType::UNDEFINED) {
+  // 使用 !is_attr 来正确判断 FilterObj 是否包含一个 Value
+  if (left_obj.is_attr && !right_obj.is_attr && right_obj.value.is_null() && right_obj.value.attr_type() == AttrType::UNDEFINED) {
       // 场景: 字段 = NULL
       // 将 right (NULL) 的类型设置为 left (字段) 的类型
       right_obj.value.set_type(left_obj.field.attr_type());
-  } else if (right_obj.is_attr && left_obj.is_value && left_obj.value.is_null() && left_obj.value.attr_type() == AttrType::UNDEFINED) {
+  } else if (right_obj.is_attr && !left_obj.is_attr && left_obj.value.is_null() && left_obj.value.attr_type() == AttrType::UNDEFINED) {
       // 场景: NULL = 字段
       // 将 left (NULL) 的类型设置为 right (字段) 的类型
       left_obj.value.set_type(right_obj.field.attr_type());
-  } else if (left_obj.is_value && left_obj.value.is_null() && right_obj.is_value && right_obj.value.is_null()) {
+  } else if (!left_obj.is_attr && left_obj.value.is_null() && !right_obj.is_attr && right_obj.value.is_null()) {
       // 场景: NULL = NULL
       // 这是一个恒为 UNKNOWN 的条件。为了确保类型一致，我们将双方都设置为 BOOLEANS。
-      // 后续的 LogicalPlanGenerator 将不会再尝试对它们进行类型转换。
       left_obj.value.set_type(AttrType::BOOLEANS);
       right_obj.value.set_type(AttrType::BOOLEANS);
   }
-  // --- 新增代码块结束 ---
 
   // 步骤 3: 使用可能已被修改过的 FilterObj 来设置 FilterUnit
   filter_unit->set_left(left_obj);
