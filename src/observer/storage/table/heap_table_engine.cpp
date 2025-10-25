@@ -14,7 +14,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/index/bplus_tree_index.h"
 #include "storage/common/meta_util.h"
 #include "storage/db/db.h"
-
+#include "storage/record/record_helper.h"
 
 HeapTableEngine::~HeapTableEngine()
 {
@@ -224,9 +224,33 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
 RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
 {
   RC rc = RC::SUCCESS;
+  // 将 const char* 包装进一个临时的 Record 对象，以便使用 RecordHelper
+  Record temp_record;
+  temp_record.set_data(const_cast<char*>(record), table_meta_->record_size());
+
   for (Index *index : indexes_) {
-    rc = index->insert_entry(record, &rid);
+    const FieldMeta *field_meta = table_meta_->field(index->index_meta().field());
+    if (field_meta == nullptr) {
+        LOG_WARN("Cannot find field meta for index: %s", index->index_meta().name());
+        // 关键错误，应当中断并返回
+        return RC::INTERNAL;
+    }
+
+    // 检查字段是否为 NULL
+    if (RecordHelper::is_field_null(temp_record, field_meta->field_id())) {
+        // 如果字段为 NULL, 构造一个全零的 "伪记录" 来插入索引。
+        // BplusTreeIndex::insert_entry 内部会执行 record + offset, 
+        // 所以我们构造的伪记录需要在正确的偏移位置上放置一个全零的数据区。
+        std::vector<char> pseudo_record_data(field_meta->offset() + field_meta->len(), 0);
+
+        rc = index->insert_entry(pseudo_record_data.data(), &rid);
+    } else {
+        // 如果字段非 NULL，则使用原始记录数据
+        rc = index->insert_entry(record, &rid);
+    }
+    
     if (rc != RC::SUCCESS) {
+      // 如果插入失败 (例如唯一键冲突)，立即中断循环
       break;
     }
   }
