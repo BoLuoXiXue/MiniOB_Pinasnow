@@ -35,6 +35,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/record/lsm_record_scanner.h"
 #include "storage/table/heap_table_engine.h"
 #include "storage/table/lsm_table_engine.h"
+// 在 table.cpp 文件顶部添加 C++17 filesystem 头文件
+#include <filesystem>
 
 Table::~Table()
 {
@@ -80,6 +82,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
   close(fd);
 
   // 创建文件
+  // 非 mvcc 事务模型，则 trx_fields 为空
   const vector<FieldMeta> *trx_fields = db->trx_kit().trx_fields();
   if ((rc = table_meta_.init(table_id, name, trx_fields, attributes, primary_keys, storage_format, storage_engine)) != RC::SUCCESS) {
     LOG_ERROR("Failed to init table meta. name:%s, ret:%d", name, rc);
@@ -220,6 +223,11 @@ RC Table::update_record_with_trx(const Record &old_record, const Record &new_rec
   return engine_->update_record_with_trx(old_record, new_record, trx);
 }
 
+RC Table::update_record_inplace(const Record &record)
+{
+  return engine_->update_record_inplace(record);
+}
+
 RC Table::get_record(const RID &rid, Record &record)
 {
   return engine_->get_record(rid, record);
@@ -245,8 +253,10 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
   memset(record_data, 0, record_size);
 
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
+    // 忽略不可见的系统字段
     const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
     const Value &    value = values[i];
+    // 类型不匹配则进行类型转换
     if (field->type() != value.attr_type()) {
       Value real_value;
       rc = Value::cast_to(value, field->type(), real_value);
@@ -347,4 +357,42 @@ Index *Table::find_index_by_field(const char *field_name) const
 RC Table::sync()
 {
   return engine_->sync();
+}
+
+// 将此函数的完整实现粘贴到 table.cpp 文件末尾的 } 之前
+RC Table::drop_physical_files()
+{
+  RC rc = RC::SUCCESS;
+
+  // 1. 委托给存储引擎删除其管理的文件（数据、索引等）
+  if (engine_) {
+    rc = engine_->drop_physical_files();
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("Engine failed to drop its physical files for table '%s'.", name());
+      // 即使失败，也继续尝试删除meta文件
+    }
+  }
+
+  // 2. 删除 Table 类自己管理的元数据文件 (.meta)
+  string meta_file_path = table_meta_file(db_->path().c_str(), name());
+  if (std::filesystem::exists(meta_file_path)) {
+    error_code ec;
+    std::filesystem::remove(std::filesystem::path(meta_file_path), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove table meta file %s, error: %s", meta_file_path.c_str(), ec.message().c_str());
+      rc = RC::FILE_REMOVE; // 更新返回码
+    } else {
+      LOG_INFO("Table meta file removed: %s", meta_file_path.c_str());
+    }
+  }
+  
+  return rc;
+}
+
+RC Table::delete_all_index_entries(const Record &record)
+{
+  if (engine_) {
+    return engine_->delete_all_index_entries(record);
+  }
+  return RC::UNSUPPORTED; // Or some other appropriate error
 }

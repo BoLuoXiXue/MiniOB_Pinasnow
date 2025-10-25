@@ -63,8 +63,9 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
   RC rc = RC::SUCCESS;
 
   int field_offset  = 0;
-  int trx_field_num = 0;
 
+  // 初始化系统隐藏列（目前包括事务相关字段），将其放在字段列表的最前面
+  int trx_field_num = 0;
   if (trx_fields != nullptr) {
     trx_fields_ = *trx_fields;
 
@@ -80,9 +81,11 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
     fields_.resize(attributes.size());
   }
 
+  // 初始化用户定义的列
   for (size_t i = 0; i < attributes.size(); i++) {
     const AttrInfoSqlNode &attr_info = attributes[i];
     // `i` is the col_id of fields[i]
+    // 将 AttrInfoSqlNode 中的信息存储到 FieldMeta 中
     rc = fields_[i + trx_field_num].init(
       attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i);
     if (OB_FAIL(rc)) {

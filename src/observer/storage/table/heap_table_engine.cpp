@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/index/bplus_tree_index.h"
 #include "storage/common/meta_util.h"
 #include "storage/db/db.h"
+// 在 heap_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
+#include <filesystem>
 
 
 HeapTableEngine::~HeapTableEngine()
@@ -317,7 +319,9 @@ RC HeapTableEngine::init()
 RC HeapTableEngine::open()
 {
   RC rc = RC::SUCCESS;
+  // init 打开数据文件（将数据文件与 DiskBufferPool 关联并加载文件头页）并创建和初始化 record handler
   init();
+  // 打开所有索引文件并将索引对象加入到 indexes_ 中
   const int index_num = table_meta_->index_num();
   for (int i = 0; i < index_num; i++) {
     const IndexMeta *index_meta = table_meta_->index(i);
@@ -345,4 +349,58 @@ RC HeapTableEngine::open()
     indexes_.push_back(index);
   }
   return rc;
+}
+
+RC HeapTableEngine::drop_physical_files()
+{
+  RC rc = RC::SUCCESS;
+  LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
+
+  // 1. 删除所有索引文件
+  for (Index *index : indexes_) {
+    string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index->index_meta().name());
+    if (std::filesystem::exists(index_file_path)) {
+      error_code ec;
+      std::filesystem::remove(std::filesystem::path(index_file_path), ec);
+      if (ec) {
+        LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
+        rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+      } else {
+        LOG_INFO("Index file removed: %s", index_file_path.c_str());
+      }
+    }
+  }
+
+  // 2. 删除数据文件
+  string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
+  if (std::filesystem::exists(data_file_path)) {
+    error_code ec;
+    std::filesystem::remove(std::filesystem::path(data_file_path), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
+      rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+    } else {
+      LOG_INFO("Data file removed: %s", data_file_path.c_str());
+    }
+  }
+
+  return rc;
+}
+
+RC HeapTableEngine::delete_all_index_entries(const Record &record)
+{
+  // 调用已有的私有辅助函数来删除所有索引条目。
+  // 第二个参数为 `false`，意味着即使某个索引中找不到对应的条目也不会报错，
+  // 这使得此操作对于逻辑删除更加健壮。
+  return delete_entry_of_indexes(record.data(), record.rid(), false);
+}
+
+RC HeapTableEngine::update_record_inplace(const Record &record)
+{
+    if (!record.rid().is_valid()) {
+        return RC::INVALID_ARGUMENT;
+    }
+    // 直接调用底层的 RecordFileHandler 进行原地更新
+    // 注意：这里完全没有调用任何与索引相关的函数！
+    return record_handler_->update_record(record.rid(), record.data());
 }

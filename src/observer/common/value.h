@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/attr_type.h"
 #include "common/type/data_type.h"
 #include "common/type/string_t.h"
+#include "common/type/date_type.h"
 
 /**
  * @brief 属性的值
@@ -86,6 +87,20 @@ public:
 
   static RC cast_to(const Value &value, AttrType to_type, Value &result)
   {
+    if (value.attr_type() == to_type) {
+      result.set_value(value);
+      return RC::SUCCESS;
+    }
+
+    // 不需要特殊处理，因为 CHARS 已经在其 cast_to 方法中处理了 CHARS -> DATE 的转换
+    // 为 CHARS -> DATE 的转换添加特殊处理逻辑
+    // if (value.attr_type() == AttrType::CHARS && to_type == AttrType::DATES) {
+    //   // 直接调用 DateType 中带校验的函数
+    //   // 如果字符串是'2002-2-29'这种非法格式，这里就会返回错误
+    //   return DateType().set_value_from_str(result, value.get_string());
+    // }
+
+    // 对于所有其他类型的转换，继续使用原有的分发逻辑
     return DataType::type_instance(value.attr_type())->cast_to(value, to_type, result);
   }
 

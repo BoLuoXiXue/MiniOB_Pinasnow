@@ -1,23 +1,13 @@
-/* Copyright (c) 2021 OceanBase and/or its affiliates. All rights reserved.
-miniob is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-         http://license.coscl.org.cn/MulanPSL2
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details. */
-
-//
-// Created by Wangyunlai on 2022/5/22.
-//
-
 #pragma once
 
 #include "common/sys/rc.h"
 #include "sql/stmt/stmt.h"
+#include "common/lang/memory.h"
+#include "sql/expr/expression.h" // <-- 引用 expression.h
 
 class Table;
+class FieldMeta;
+class Value;
 
 /**
  * @brief 更新语句
@@ -26,19 +16,33 @@ class Table;
 class UpdateStmt : public Stmt
 {
 public:
-  UpdateStmt() = default;
-  UpdateStmt(Table *table, Value *values, int value_amount);
+  // 构造函数现在接收一个表达式树
+  UpdateStmt(Table *table, const FieldMeta *field, Value value, unique_ptr<Expression> where_clause)
+      : table_(table),
+        updated_field_(field),
+        new_value_(std::move(value)),
+        where_clause_(std::move(where_clause))
+  {}
+
+  ~UpdateStmt() override = default;
+
+  StmtType type() const override { return StmtType::UPDATE; }
 
 public:
   static RC create(Db *db, const UpdateSqlNode &update_sql, Stmt *&stmt);
 
 public:
   Table *table() const { return table_; }
-  Value *values() const { return values_; }
-  int    value_amount() const { return value_amount_; }
+  const FieldMeta *updated_field() const { return updated_field_; }
+  const Value &new_value() const { return new_value_; }
+  
+  // get() 返回裸指针，release() 转移所有权
+  Expression *where_clause() const { return where_clause_.get(); }
+  unique_ptr<Expression> release_where_clause() { return std::move(where_clause_); }
 
 private:
-  Table *table_        = nullptr;
-  Value *values_       = nullptr;
-  int    value_amount_ = 0;
+  Table *table_ = nullptr;
+  const FieldMeta *updated_field_ = nullptr;
+  Value new_value_;
+  unique_ptr<Expression> where_clause_ = nullptr; // <-- 从 ConditionFilter 替换为 Expression
 };

@@ -1976,6 +1976,7 @@ bool BplusTreeScanner::touch_end()
     return false;
   }
 
+  // 获取当前条目的键
   LeafIndexNodeHandler node(mtr_, tree_handler_.file_header_, current_frame_);
 
   const char *this_key       = node.key_at(iter_index_);
@@ -2039,6 +2040,13 @@ RC BplusTreeScanner::next_entry(RID &rid)
 
 RC BplusTreeScanner::close()
 {
+  if (!inited_) {
+    return RC::SUCCESS; // 防止重复关闭
+  }
+  
+  // 显式释放 BplusTreeMiniTransaction 持有的所有页面锁和 pin
+  mtr_.latch_memo().release(); 
+
   inited_ = false;
   LOG_TRACE("bplus tree scanner closed");
   return RC::SUCCESS;

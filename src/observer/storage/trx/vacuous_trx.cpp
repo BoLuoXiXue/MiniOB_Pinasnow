@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 //
 
 #include "storage/trx/vacuous_trx.h"
+#include <cstring> // 需要包含 cstring 以使用 memcmp
 
 RC VacuousTrxKit::init() { return RC::SUCCESS; }
 
@@ -33,6 +34,63 @@ LogReplayer *VacuousTrxKit::create_log_replayer(Db &, LogHandler &) { return new
 RC VacuousTrx::insert_record(Table *table, Record &record) { return table->insert_record(record); }
 
 RC VacuousTrx::delete_record(Table *table, Record &record) { return table->delete_record(record); }
+
+// RC VacuousTrx::update_record(Table *table, Record &old_record, Record &new_record)
+// {
+//     // VacuousTrx 不关心事务，直接调用表的物理删除和插入方法
+//     // 这种实现方式与该文件中已有的 insert_record 和 delete_record 方法保持一致
+//     RC rc = table->delete_record(old_record);
+//     if (rc != RC::SUCCESS) {
+//         return rc;
+//     }
+//     return table->insert_record(new_record);
+// }
+
+// VacuousTrx::update_record 的新实现
+RC VacuousTrx::update_record(Table *table, Record &old_record, Record &new_record)
+{
+    const TableMeta &meta = table->table_meta();
+    bool indexed_col_updated = false;
+
+    // 1. 检查是否有任何索引列的值发生了变化
+    for (int i = 0; i < meta.index_num(); ++i) {
+        const IndexMeta *index_meta = meta.index(i);
+        const FieldMeta *field = meta.field(index_meta->field());
+
+        if (field != nullptr) {
+            // 使用 memcmp 比较旧记录和新记录中该字段的内存内容
+            if (std::memcmp(old_record.data() + field->offset(), 
+                            new_record.data() + field->offset(), 
+                            field->len()) != 0)
+            {
+                indexed_col_updated = true;
+                break; // 只要有一个索引列被修改，就必须走“删除+插入”
+            }
+        }
+    }
+
+    // [可选但推荐] 2. 检查记录长度是否变化 (为了未来支持变长字段)
+    if (old_record.len() != new_record.len()) {
+        indexed_col_updated = true;
+    }
+
+    // 3. 根据检查结果选择执行路径
+    if (indexed_col_updated) {
+        // --- 慢速路径：删除 + 插入 (处理索引列更新或变长) ---
+        LOG_TRACE("Performing delete+insert update for indexed column.");
+        RC rc = table->delete_record(old_record);
+        if (rc != RC::SUCCESS) {
+            return rc;
+        }
+        return table->insert_record(new_record);
+    } else {
+        // --- 快速路径：原地更新 ---
+        LOG_TRACE("Performing in-place update for non-indexed column.");
+        // 将旧记录的 RID 赋给新记录，因为物理位置不变
+        new_record.set_rid(old_record.rid()); 
+        return table->update_record_inplace(new_record);
+    }
+}
 
 RC VacuousTrx::visit_record(Table *table, Record &record, ReadWriteMode) { return RC::SUCCESS; }
 

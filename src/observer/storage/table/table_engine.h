@@ -44,6 +44,7 @@ public:
   virtual RC insert_record_with_trx(Record &record, Trx *trx)                                     = 0;
   virtual RC delete_record_with_trx(const Record &record, Trx *trx)                               = 0;
   virtual RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx) = 0;
+  virtual RC update_record_inplace(const Record &record)                                          = 0;
   virtual RC get_record(const RID &rid, Record &record)                                           = 0;
 
   virtual RC     create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name) = 0;
@@ -54,8 +55,14 @@ public:
   virtual Index *find_index(const char *index_name) const                                    = 0;
   virtual Index *find_index_by_field(const char *field_name) const                           = 0;
   virtual RC     open()                                                                      = 0;
+  
   // TODO: remove this function
   virtual RC init() = 0;
+  /**
+   * @brief 删除此存储引擎管理的所有物理文件（例如数据、索引文件）
+   */
+  virtual RC     drop_physical_files()                                                       = 0;
+  virtual RC     delete_all_index_entries(const Record &record) { return RC::UNSUPPORTED; }
 
 protected:
   TableMeta *table_meta_ = nullptr;

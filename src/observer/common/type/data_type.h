@@ -33,6 +33,7 @@ public:
 
   virtual ~DataType() = default;
 
+  // 工厂方法，获取传入数据类型的单例对象
   inline static DataType *type_instance(AttrType attr_type)
   {
     return type_instances_.at(static_cast<int>(attr_type)).get();

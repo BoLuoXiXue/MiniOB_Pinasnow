@@ -25,12 +25,14 @@ int DateType::compare(const Value &left, const Value &right) const
 RC DateType::set_value_from_str(Value &val, const string &data) const
 {
   int year, month, day;
+  // 通过格式控制字符串解析源字符串，成功匹配或部分匹配返回匹配的字段数量，完全失败则返回EOF
+  // 这里的日期格式没有要求固定为两位或四位，可以是'2023-8-5'这种形式
   if (sscanf(data.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
-    return RC::INVALID_DATE_FORMAT;
+    return RC::INVALID_ARGUMENT;
   }
 
   if (common::is_invalid_date(year, month, day)) {
-    return RC::INVALID_DATE_FORMAT;
+    return RC::INVALID_ARGUMENT;
   }
 
   val.set_date(year, month, day);
