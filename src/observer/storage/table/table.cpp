@@ -385,6 +385,30 @@ RC Table::drop_physical_files()
       LOG_INFO("Table meta file removed: %s", meta_file_path.c_str());
     }
   }
+
+  // 3. 删除与表关联的 LOB 文件,因为LOB不进bfp直接在这里管理。
+  if (db_ != nullptr) {
+    string lob_file_path = table_lob_file(db_->path().c_str(), name());
+    if (std::filesystem::exists(lob_file_path)) {
+      RC lob_rc = RC::SUCCESS;
+      if (lob_handler_ != nullptr) {
+        lob_rc = lob_handler_->remove_file(lob_file_path.c_str());
+      } else {
+        error_code ec;
+        std::filesystem::remove(std::filesystem::path(lob_file_path), ec);
+        if (ec) {
+          lob_rc = RC::FILE_REMOVE;
+        }
+      }
+
+      if (lob_rc != RC::SUCCESS) {
+        LOG_ERROR("Failed to remove lob file %s", lob_file_path.c_str());
+        rc = RC::FILE_REMOVE;
+      } else {
+        LOG_INFO("Lob file removed: %s", lob_file_path.c_str());
+      }
+    }
+  }
   
   return rc;
 }

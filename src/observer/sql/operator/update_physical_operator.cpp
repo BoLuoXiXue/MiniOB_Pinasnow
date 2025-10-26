@@ -5,6 +5,10 @@
 #include "common/log/log.h"
 #include "common/sys/rc.h"
 #include "common/lang/vector.h"
+#include "common/type/lob_ref.h"
+
+#include <cstring>
+#include <string>
 
 UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
     : table_(table),
@@ -99,14 +103,51 @@ RC UpdatePhysicalOperator::next()
         return rc;
     }
 
-    rc = new_record.set_field(updated_field_->offset(), 
-                              updated_field_->len(), 
-                              new_value_.data(), 
-                              new_value_.length());
-                              
-    if (RC::SUCCESS != rc) {
-      LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
-      return rc;
+    if (updated_field_->type() == AttrType::TEXTS) {
+      LobFileHandler *lob_handler = table_->lob_handler();
+      if (lob_handler == nullptr) {
+        LOG_WARN("LOB handler is not initialized when updating text field", "table", table_->name());
+        return RC::INTERNAL;
+      }
+
+  std::string text_data = new_value_.get_string();
+      if (text_data.size() > TEXT_MAX_LENGTH) {
+        LOG_WARN("text data exceeds maximum length", "table", table_->name(), "field", updated_field_->name(),
+            "length", text_data.size());
+        return RC::INVALID_ARGUMENT;
+      }
+
+      LobRef new_lob_ref = make_lob_ref(-1, 0);
+      if (!text_data.empty()) {
+        int64_t offset = 0;
+        rc = lob_handler->insert_data(offset, static_cast<int64_t>(text_data.size()), text_data.data());
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to insert lob data for text update", "table", table_->name(),
+              "field", updated_field_->name(), "rc", strrc(rc));
+          return rc;
+        }
+        new_lob_ref = make_lob_ref(offset, static_cast<uint32_t>(text_data.size()));
+      }
+
+      if (updated_field_->len() < static_cast<int>(sizeof(LobRef))) {
+        LOG_ERROR("field length is smaller than lob reference size", "field", updated_field_->name(),
+            "field_len", updated_field_->len(), "lob_ref_size", sizeof(LobRef));
+        return RC::INTERNAL;
+      }
+
+      char *field_slot = new_record.data() + updated_field_->offset();
+      memset(field_slot, 0, updated_field_->len());
+      memcpy(field_slot, &new_lob_ref, sizeof(LobRef));
+    } else {
+      rc = new_record.set_field(updated_field_->offset(),
+          updated_field_->len(),
+          new_value_.data(),
+          new_value_.length());
+
+      if (RC::SUCCESS != rc) {
+        LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
+        return rc;
+      }
     }
     
     rc = trx_->update_record(table_, old_record, new_record);
