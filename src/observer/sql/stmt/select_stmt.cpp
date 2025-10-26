@@ -38,6 +38,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     return RC::INVALID_ARGUMENT;
   }
 
+  // 绑定上下文，用于在表达式绑定过程中存储和查找表信息，帮助将未绑定的字段名解析为具体的表字段。
   BinderContext binder_context;
 
   // collect tables in `from` statement
@@ -62,6 +63,9 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   }
 
   // collect query fields in `select` statement
+  // 这里主要涉及到两个表达式：
+  // 1、（UnboundFieldExpr）->（FieldExpr），
+  // 2、（UnboundAggregateExpr）->（AggregateExpr）
   vector<unique_ptr<Expression>> bound_expressions;
   ExpressionBinder expression_binder(binder_context);
   
@@ -73,6 +77,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  // 对 group by 表达式进行绑定
   vector<unique_ptr<Expression>> group_by_expressions;
   for (unique_ptr<Expression> &expression : select_sql.group_by) {
     RC rc = expression_binder.bind_expression(expression, group_by_expressions);

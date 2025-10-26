@@ -24,45 +24,46 @@ class Db;
 class Table;
 class FieldMeta;
 
-struct FilterObj
-{
-  bool  is_attr;
-  Field field;
-  Value value;
+// 不再需要 FilterObj 结构体，直接使用 Expression 即可
+// struct FilterObj
+// {
+//   bool  is_attr;
+//   Field field;
+//   Value value;
 
-  void init_attr(const Field &field)
-  {
-    is_attr     = true;
-    this->field = field;
-  }
+//   void init_attr(const Field &field)
+//   {
+//     is_attr     = true;
+//     this->field = field;
+//   }
 
-  void init_value(const Value &value)
-  {
-    is_attr     = false;
-    this->value = value;
-  }
-};
+//   void init_value(const Value &value)
+//   {
+//     is_attr     = false;
+//     this->value = value;
+//   }
+// };
 
 class FilterUnit
 {
 public:
-  FilterUnit() = default;
-  ~FilterUnit() {}
+  FilterUnit()  = default;
+  ~FilterUnit() = default;
 
-  void set_comp(CompOp comp) { comp_ = comp; }
-
+  void   set_comp(CompOp comp) { comp_ = comp; }
   CompOp comp() const { return comp_; }
 
-  void set_left(const FilterObj &obj) { left_ = obj; }
-  void set_right(const FilterObj &obj) { right_ = obj; }
+  // 修改为使用表达式
+  void set_left(unique_ptr<Expression> expr) { left_ = std::move(expr); }
+  void set_right(unique_ptr<Expression> expr) { right_ = std::move(expr); }
 
-  const FilterObj &left() const { return left_; }
-  const FilterObj &right() const { return right_; }
+  const unique_ptr<Expression> &left() const { return left_; }
+  const unique_ptr<Expression> &right() const { return right_; }
 
 private:
-  CompOp    comp_ = NO_OP;
-  FilterObj left_;
-  FilterObj right_;
+  CompOp                 comp_ = NO_OP;
+  unique_ptr<Expression> left_;   ///< 左表达式
+  unique_ptr<Expression> right_;  ///< 右表达式
 };
 
 /**
@@ -79,6 +80,7 @@ public:
   const vector<FilterUnit *> &filter_units() const { return filter_units_; }
 
 public:
+  // 尽管该函数内部使用 BinderContext 来进行表达式绑定，不需要 unordered_map 了，只需要 Table* 的 vector 即可，但为了避免修改接口，还是保持原样，通过遍历 unordered_map 获得 Table* 来构造 BinderContext。
   static RC create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
       const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt);
 

@@ -144,6 +144,7 @@ RC ExpressionBinder::bind_unbound_field_expression(
 
   Table *table = nullptr;
   if (is_blank(table_name)) {
+    // 当前不允许在多表查询中省略字段的表名
     if (context_.query_tables().size() != 1) {
       LOG_INFO("cannot determine table for field: %s", field_name);
       return RC::SCHEMA_TABLE_NOT_EXIST;
@@ -162,6 +163,7 @@ RC ExpressionBinder::bind_unbound_field_expression(
     wildcard_fields(table, bound_expressions);
   } else {
     const FieldMeta *field_meta = table->table_meta().field(field_name);
+    // 注意这里检测了字段是否在表中存在
     if (nullptr == field_meta) {
       LOG_INFO("no such field in table: %s.%s", table_name, field_name);
       return RC::SCHEMA_FIELD_MISSING;
