@@ -20,6 +20,11 @@ See the Mulan PSL v2 for more details. */
 #include "session/session.h"
 #include "sql/expr/tuple.h"
 
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
 PlainCommunicator::PlainCommunicator()
 {
   send_message_delimiter_.assign(1, '\0');
@@ -34,61 +39,59 @@ RC PlainCommunicator::read_event(SessionEvent *&event)
 
   event = nullptr;
 
-  int data_len = 0;
-  int read_len = 0;
+  constexpr size_t kChunkSize       = 4096;
+  constexpr size_t kMaxSqlByteLimit = 1024 * 1024;  // 1 MiB upper bound for plain-text requests
 
-  const int    max_packet_size = 8192;
-  vector<char> buf(max_packet_size);
+  std::vector<char> chunk(kChunkSize);
+  std::string       sql;
+  sql.reserve(std::min(kChunkSize, kMaxSqlByteLimit));
 
-  // 持续接收消息，直到遇到'\0'。将'\0'遇到的后续数据直接丢弃没有处理，因为目前仅支持一收一发的模式
   while (true) {
-    read_len = ::read(fd_, buf.data() + data_len, max_packet_size - data_len);
+    ssize_t read_len = ::read(fd_, chunk.data(), chunk.size());
     if (read_len < 0) {
-      if (errno == EAGAIN) {
+      if (errno == EAGAIN || errno == EINTR) {
         continue;
       }
-      break;
+      LOG_ERROR("Failed to read socket of %s, %s", addr(), strerror(errno));
+      return RC::IOERR_READ;
     }
+
     if (read_len == 0) {
+      LOG_INFO("The peer has been closed %s", addr());
+      return RC::IOERR_CLOSE;
+    }
+
+    size_t append_len = static_cast<size_t>(read_len);
+    const char *terminator = static_cast<const char *>(std::memchr(chunk.data(), '\0', read_len));
+    if (terminator != nullptr) {
+      append_len = static_cast<size_t>(terminator - chunk.data());
+    }
+
+    if (sql.size() + append_len > kMaxSqlByteLimit) {
+      LOG_WARN("The length of sql exceeds the limitation %zu", kMaxSqlByteLimit);
+      return RC::IOERR_TOO_LONG;
+    }
+
+    sql.append(chunk.data(), append_len);
+
+    if (terminator != nullptr) {
       break;
     }
 
-    if (read_len + data_len > max_packet_size) {
-      data_len += read_len;
-      break;
+    if (sql.size() == kMaxSqlByteLimit) {
+      LOG_WARN("The length of sql exceeds the limitation %zu", kMaxSqlByteLimit);
+      return RC::IOERR_TOO_LONG;
     }
-
-    bool msg_end = false;
-    for (int i = 0; i < read_len; i++) {
-      if (buf[data_len + i] == 0) {
-        data_len += i + 1;
-        msg_end = true;
-        break;
-      }
-    }
-
-    if (msg_end) {
-      break;
-    }
-
-    data_len += read_len;
   }
 
-  if (data_len > max_packet_size) {
-    LOG_WARN("The length of sql exceeds the limitation %d", max_packet_size);
-    return RC::IOERR_TOO_LONG;
-  }
-  if (read_len == 0) {
-    LOG_INFO("The peer has been closed %s", addr());
-    return RC::IOERR_CLOSE;
-  } else if (read_len < 0) {
-    LOG_ERROR("Failed to read socket of %s, %s", addr(), strerror(errno));
-    return RC::IOERR_READ;
-  }
-
-  LOG_INFO("receive command(size=%d): %s", data_len, buf.data());
   event = new SessionEvent(this);
-  event->set_query(string(buf.data()));
+  event->set_query(sql);
+
+  if (sql.size() <= 128) {
+    LOG_INFO("receive command(size=%zu): %s", sql.size(), sql.c_str());
+  } else {
+    LOG_INFO("receive command(size=%zu)", sql.size());
+  }
   return rc;
 }
 
