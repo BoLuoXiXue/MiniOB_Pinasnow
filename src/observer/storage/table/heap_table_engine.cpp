@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/index/bplus_tree_index.h"
 #include "storage/common/meta_util.h"
 #include "storage/db/db.h"
+// 在 heap_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
+#include <filesystem>
 
 
 HeapTableEngine::~HeapTableEngine()
@@ -313,7 +315,9 @@ RC HeapTableEngine::init()
 RC HeapTableEngine::open()
 {
   RC rc = RC::SUCCESS;
+  // init 打开数据文件（将数据文件与 DiskBufferPool 关联并加载文件头页）并创建和初始化 record handler
   init();
+  // 打开所有索引文件并将索引对象加入到 indexes_ 中
   const int index_num = table_meta_->index_num();
   for (int i = 0; i < index_num; i++) {
     const IndexMeta *index_meta = table_meta_->index(i);
@@ -341,4 +345,123 @@ RC HeapTableEngine::open()
     indexes_.push_back(index);
   }
   return rc;
+}
+
+RC HeapTableEngine::drop_physical_files()
+{
+  RC rc = RC::SUCCESS;
+  LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
+
+  // 1. 删除所有索引文件
+  for (Index *index : indexes_) {
+    string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index->index_meta().name());
+    if (std::filesystem::exists(index_file_path)) {
+      error_code ec;
+      std::filesystem::remove(std::filesystem::path(index_file_path), ec);
+      if (ec) {
+        LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
+        rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+      } else {
+        LOG_INFO("Index file removed: %s", index_file_path.c_str());
+      }
+    }
+  }
+
+  // 2. 删除数据文件
+  string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
+  if (std::filesystem::exists(data_file_path)) {
+    error_code ec;
+    std::filesystem::remove(std::filesystem::path(data_file_path), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
+      rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
+    } else {
+      LOG_INFO("Data file removed: %s", data_file_path.c_str());
+    }
+  }
+
+  return rc;
+}
+
+RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+    const TableMeta &meta = *table_meta_;
+    bool indexed_col_updated = false;
+
+    // 1. [逻辑迁移] 检查是否有任何索引列的值发生了变化
+    // 这段逻辑现在由存储引擎自己负责，而不是事务层
+    for (int i = 0; i < meta.index_num(); ++i) {
+        const IndexMeta *index_meta = meta.index(i);
+        const FieldMeta *field = meta.field(index_meta->field());
+
+        if (field != nullptr) {
+            if (std::memcmp(old_record.data() + field->offset(), 
+                            new_record.data() + field->offset(), 
+                            field->len()) != 0)
+            {
+                indexed_col_updated = true;
+                break;
+            }
+        }
+    }
+
+    // 2. [逻辑迁移] 根据检查结果选择执行路径
+    if (indexed_col_updated) {
+        // --- 慢速路径：调用我们之前实现的索引感知更新函数 ---
+        LOG_TRACE("HeapTableEngine: Performing index-aware in-place update.");
+        return this->update_record_with_trx(old_record, new_record, trx);
+    } else {
+        // --- 快速路径：原地更新 ---
+        LOG_TRACE("HeapTableEngine: Performing in-place update for non-indexed column.");
+        // 注意：这里需要确保 new_record 的 RID 是正确的
+        Record record_for_inplace_update = new_record;
+        record_for_inplace_update.set_rid(old_record.rid()); 
+        return this->update_record_inplace(record_for_inplace_update);
+    }
+}
+
+RC HeapTableEngine::update_record_inplace(const Record &record)
+{
+    if (!record.rid().is_valid()) {
+        return RC::INVALID_ARGUMENT;
+    }
+    // 直接调用底层的 RecordFileHandler 进行原地更新
+    // 注意：这里完全没有调用任何与索引相关的函数！
+    return record_handler_->update_record(record.rid(), record.data());
+}
+
+RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
+{
+  // 步骤 1: 直接调用私有辅助函数删除旧索引条目。
+  // 第三个参数为 `false`，表示即使某个索引中找不到对应条目也不报错。
+  RC rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
+    return rc;
+  }
+
+  // 步骤 2: 执行原地数据更新。
+  // 关键：我们使用 new_record 的数据，但是必须在 old_record 的物理位置（RID）上进行更新。
+  // 因此，我们创建一个 new_record 的副本，并将其 RID 设置为 old_record 的 RID。
+  Record record_for_update = new_record;
+  record_for_update.set_rid(old_record.rid());
+
+  rc = update_record_inplace(record_for_update);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to perform in-place update after deleting index entries.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 在一个真正的数据库中，这里需要复杂的事务回滚逻辑（例如，重新插入刚才删除的旧索引）。
+    // 在当前框架下，我们只能返回错误。
+    return rc;
+  }
+
+  // 步骤 3: 使用 new_record 的值和原始的 RID 插入所有新索引条目。
+  // 我们使用已有的 insert_entry_of_indexes 辅助函数。
+  rc = insert_entry_of_indexes(new_record.data(), old_record.rid());
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to insert new index entries after in-place update.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 同样，这里需要事务回滚（删除新数据，恢复旧数据和旧索引）。
+    return rc;
+  }
+
+  return RC::SUCCESS;
 }

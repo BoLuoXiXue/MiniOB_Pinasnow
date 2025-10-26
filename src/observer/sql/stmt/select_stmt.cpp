@@ -82,21 +82,18 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
-  Table *default_table = nullptr;
-  if (tables.size() == 1) {
-    default_table = tables[0];
-  }
-
-  // create filter statement in `where` statement
+  // 恢复使用 FilterStmt::create 的旧逻辑
   FilterStmt *filter_stmt = nullptr;
-  RC          rc          = FilterStmt::create(db,
+  // 注意：select 可能涉及多表，default_table 设为 tables 的第一个
+  Table *default_table = tables.empty() ? nullptr : tables[0];
+  RC rc = FilterStmt::create(db,
       default_table,
       &table_map,
       select_sql.conditions.data(),
       static_cast<int>(select_sql.conditions.size()),
       filter_stmt);
   if (rc != RC::SUCCESS) {
-    LOG_WARN("cannot construct filter stmt");
+    LOG_WARN("cannot construct filter stmt for select");
     return rc;
   }
 
@@ -105,7 +102,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
 
   select_stmt->tables_.swap(tables);
   select_stmt->query_expressions_.swap(bound_expressions);
-  select_stmt->filter_stmt_ = filter_stmt;
+  select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
   select_stmt->group_by_.swap(group_by_expressions);
   stmt                      = select_stmt;
   return RC::SUCCESS;

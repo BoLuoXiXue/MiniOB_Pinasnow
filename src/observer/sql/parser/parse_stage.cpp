@@ -47,6 +47,7 @@ RC ParseStage::handle_request(SQLStageEvent *sql_event)
   }
 
   unique_ptr<ParsedSqlNode> sql_node = std::move(parsed_sql_result.sql_nodes().front());
+  // 在 parse 函数中，yyparse 函数在解析出错时会调用 yyerror 函数，设置 sql_node->flag 为 SCF_ERROR
   if (sql_node->flag == SCF_ERROR) {
     // set error information to event
     rc = RC::SQL_SYNTAX;

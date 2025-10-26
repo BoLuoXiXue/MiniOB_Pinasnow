@@ -95,11 +95,14 @@ public:
 
   int operator()(const char *v1, const char *v2) const
   {
+    // 索引键的比较，先比较属性值，再比较RID
+    // First, compare by attribute value
     int result = attr_comparator_(v1, v2);
     if (result != 0) {
       return result;
     }
 
+    // Then, compare by RID
     const RID *rid1 = (const RID *)(v1 + attr_comparator_.attr_length());
     const RID *rid2 = (const RID *)(v2 + attr_comparator_.attr_length());
     return RID::compare(rid1, rid2);
@@ -694,7 +697,7 @@ public:
    * @details 可以不调用，在析构函数时会自动执行
    */
   RC close();
-
+  
 private:
   /**
    * 如果key的类型是CHARS, 扩展或缩减user_key的大小刚好是schema中定义的大小
@@ -717,6 +720,7 @@ private:
   /// 起始位置和终止位置都是有效的数据
   Frame *current_frame_ = nullptr;
 
+  // 右边界键，如果
   common::MemPoolItem::item_unique_ptr right_key_;
   int                                  iter_index_    = -1;
   bool                                 first_emitted_ = false;

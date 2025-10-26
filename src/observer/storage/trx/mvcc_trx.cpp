@@ -136,13 +136,25 @@ RC MvccTrx::insert_record(Table *table, Record &record)
 
 RC MvccTrx::delete_record(Table *table, Record &record)
 {
+  // === 新增逻辑 ===
+  // // 核心修改 
+  // // 步骤 1: 在执行任何操作前，首先删除该记录在所有索引中的条目。确保了索引与即将被逻辑删除的数据保持一致。
+  // RC rc = table->delete_all_index_entries(record);
+  // if (rc != RC::SUCCESS) {
+  //   LOG_WARN("failed to delete index entries during logical delete. rc=%s", strrc(rc));
+  //   return rc;
+  // }
+
+  // === 原始逻辑 ===
   Field begin_field;
   Field end_field;
   trx_fields(table, begin_field, end_field);
 
   RC delete_result = RC::SUCCESS;
 
+  // 注意：前者在这里重新定义 rc 变量
   RC rc = table->visit_record(record.rid(), [this, table, &delete_result, &end_field](Record &inplace_record) -> bool {
+    // === 后者中此处变量命名不同（rc_visit），已恢复原状 ===
     RC rc = this->visit_record(table, inplace_record, ReadWriteMode::READ_WRITE);
     if (OB_FAIL(rc)) {
       delete_result = rc;
@@ -154,15 +166,18 @@ RC MvccTrx::delete_record(Table *table, Record &record)
   });
 
   if (OB_FAIL(rc)) {
+    // === 后者日志消息不同（多了 for logical delete）===
     LOG_WARN("failed to visit record. rc=%s", strrc(rc));
     return rc;
   }
 
   if (OB_FAIL(delete_result)) {
+    // === 后者日志消息不同（多了 for logical delete）===
     LOG_TRACE("record is not visible. rid=%s, rc=%s", record.rid().to_string().c_str(), strrc(delete_result));
     return delete_result;
   }
 
+  // // 步骤 3: 记录逻辑删除的日志
   rc = log_handler_.delete_record(trx_id_, table, record.rid());
   ASSERT(rc == RC::SUCCESS, "failed to append delete record log. trx id=%d, table id=%d, rid=%s, record len=%d, rc=%s",
       trx_id_, table->table_id(), record.rid().to_string().c_str(), record.len(), strrc(rc));
@@ -170,6 +185,31 @@ RC MvccTrx::delete_record(Table *table, Record &record)
   operations_.push_back(Operation(Operation::Type::DELETE, table, record.rid()));
 
   return RC::SUCCESS;
+}
+
+
+RC MvccTrx::update_record(Table *table, Record &old_record, Record &new_record)
+{
+  // 步骤1：逻辑删除旧记录。
+  // 这个函数会检查并发冲突，并将旧记录的 end_xid 标记为当前事务ID，
+  // 同时记录删除日志，并将操作添加到事务的操作列表中。
+  RC rc = delete_record(table, old_record);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("Failed to mark old record as deleted during update", "rc", strrc(rc));
+    return rc;
+  }
+
+  // 步骤2：插入新版本的记录。
+  // 这个函数会将新记录的 begin_xid 标记为当前事务ID，
+  // 然后物理插入这条新记录，记录插入日志，并将操作添加到事务的操作列表中。
+  rc = insert_record(table, new_record);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("Failed to insert new record during update", "rc", strrc(rc));
+    // 如果插入失败，整个事务最终会回滚，
+    // 回滚操作会撤销步骤1中对旧记录的“删除标记”，从而保证原子性。
+  }
+  
+  return rc;
 }
 
 RC MvccTrx::visit_record(Table *table, Record &record, ReadWriteMode mode)

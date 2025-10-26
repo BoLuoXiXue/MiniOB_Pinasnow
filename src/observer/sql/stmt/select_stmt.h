@@ -40,7 +40,13 @@ public:
 
 public:
   const vector<Table *> &tables() const { return tables_; }
-  FilterStmt            *filter_stmt() const { return filter_stmt_; }
+
+  // 1. 移除新接口
+  // Expression *where_clause() const { return where_clause_.get(); }
+  // unique_ptr<Expression> release_where_clause() { return std::move(where_clause_); }
+ 
+  // 2. 恢复旧接口
+  FilterStmt *filter_stmt() const { return filter_stmt_; }
 
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
@@ -48,6 +54,9 @@ public:
 private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
-  FilterStmt                    *filter_stmt_ = nullptr;
+  
+  // 3. 恢复 filter_stmt_ 成员
+  FilterStmt *filter_stmt_ = nullptr;
+  
   vector<unique_ptr<Expression>> group_by_;
 };

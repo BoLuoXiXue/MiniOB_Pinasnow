@@ -12,16 +12,20 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/float_type.h"
 #include "common/type/integer_type.h"
 #include "common/type/data_type.h"
+#include "common/type/date_type.h"
 #include "common/type/vector_type.h"
 
 // Todo: 实现新数据类型
 // your code here
 
 array<unique_ptr<DataType>, static_cast<int>(AttrType::MAXTYPE)> DataType::type_instances_ = {
+    // 这里的 DataType 实例存储顺序必须和 AttrType 枚举定义顺序一致
     make_unique<DataType>(AttrType::UNDEFINED),
     make_unique<CharType>(),
     make_unique<IntegerType>(),
     make_unique<FloatType>(),
     make_unique<VectorType>(),
     make_unique<DataType>(AttrType::BOOLEANS),
+    make_unique<DateType>(),
+
 };

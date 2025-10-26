@@ -150,6 +150,7 @@ RC Db::init(const char *name, const char *dbpath, const char *trx_kit_name, cons
   return rc;
 }
 
+// span 内存中一段连续数据的“视图”或“引用”，不拥有数据的所有权且轻量，灵活/安全/高效地操作数据，作为函数参数可以接受 vector、C风格数组、array等多种数据结构
 RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attributes, const vector<string>& primary_keys, const StorageFormat storage_format)
 {
   RC rc = RC::SUCCESS;
@@ -174,6 +175,37 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
   opened_tables_[table_name] = table;
   LOG_INFO("Create table success. table name=%s, table_id:%d", table_name, table_id);
   return RC::SUCCESS;
+}
+
+// 这是 db.cpp 中 drop_table 函数的最终版本
+RC Db::drop_table(const char *table_name)
+{
+  RC rc = RC::SUCCESS;
+
+  // 1. 查找表是否存在
+  Table *table = find_table(table_name);
+  if (nullptr == table) {
+    LOG_WARN("Table not found: %s", table_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  // 2. 从已打开的表中移除
+  opened_tables_.erase(table_name);
+  LOG_INFO("Table '%s' removed from opened list.", table_name);
+
+  // 3. 调用 Table 自己的方法来统一删除所有物理文件
+  rc = table->drop_physical_files();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to drop all physical files for table '%s'.", table_name);
+    // 即使文件删除失败，也要继续清理内存
+  }
+
+  // 4. 释放Table对象的内存，触发析构，清理内存资源
+  delete table;
+  table = nullptr;
+
+  LOG_INFO("Drop table finished for table '%s'.", table_name);
+  return rc;
 }
 
 Table *Db::find_table(const char *table_name) const

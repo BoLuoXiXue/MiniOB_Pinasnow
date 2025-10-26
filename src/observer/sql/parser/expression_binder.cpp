@@ -266,6 +266,8 @@ RC ExpressionBinder::bind_comparison_expression(
     right_expr.reset(right.release());
   }
 
+
+
   bound_expressions.emplace_back(std::move(expr));
   return RC::SUCCESS;
 }

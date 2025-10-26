@@ -407,6 +407,8 @@ public:
    */
   RC recover_insert_record(const char *data, int record_size, const RID &rid);
 
+  RC update_record(const RID &rid, const char *data);
+
   RC get_record(const RID &rid, Record &record);
 
   RC visit_record(const RID &rid, function<bool(Record &)> updater);

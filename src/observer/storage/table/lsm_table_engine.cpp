@@ -17,6 +17,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/record/lsm_record_scanner.h"
 #include "storage/common/codec.h"
 #include "storage/trx/lsm_mvcc_trx.h"
+// 在 lsm_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
+#include <filesystem>
 
 RC LsmTableEngine::insert_record(Record &record)
 {
@@ -42,4 +44,25 @@ RC LsmTableEngine::get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWri
 RC LsmTableEngine::open()
 {
   return RC::UNIMPLEMENTED;
+}
+
+RC LsmTableEngine::drop_physical_files()
+{
+  // LSM引擎将所有表的数据存储在共享的LSM树中，没有独立的物理文件。
+  // 删除表的逻辑需要遍历并删除LSM树中所有属于此table_id的键值对。
+  // 这是一个复杂的操作，在这里我们假设它由一个更高层的清理程序处理或暂不实现。
+  // 因此，此函数仅记录一条信息，表示没有独立文件需要删除。
+  LOG_INFO("LSM table '%s' does not have separate physical files to drop.", table_meta_->name());
+  
+  // TODO: Implement key-value deletion logic from the shared ObLsm instance if needed.
+  
+  return RC::SUCCESS;
+}
+
+RC LsmTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+  // TODO: 将来需要为 LSM 存储引擎实现真正的更新逻辑。
+  // 目前，我们只返回 UNSUPPORTED 以便项目能够成功编译。
+  LOG_WARN("Update operation for LSM-Tree engine is not yet implemented.");
+  return RC::UNSUPPORTED;
 }

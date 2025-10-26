@@ -98,8 +98,13 @@ RC IndexScanPhysicalOperator::next()
 
 RC IndexScanPhysicalOperator::close()
 {
-  index_scanner_->destroy();
-  index_scanner_ = nullptr;
+  // 让 IndexScanPhysicalOperator::close() 方法变得“幂等”（idempotent），
+  // 即无论调用多少次，效果都和调用一次相同，且不会出错。
+  // 增加一个空指针检查，防止重复关闭
+  if (index_scanner_ != nullptr) {
+    index_scanner_->destroy();
+    index_scanner_ = nullptr;
+  }
   return RC::SUCCESS;
 }
 

@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/limits.h"
 #include "storage/field/field_meta.h"
 #include "storage/index/index_meta.h"
+#include "storage/buffer/page.h" // 1. 确保包含了 BP_INVALID_PAGE_NUM 的定义
 
 class Field;
 
@@ -36,8 +37,25 @@ struct RID
   PageNum page_num;  // record's page number
   SlotNum slot_num;  // record's slot number
 
-  RID() = default;
+  // 2. 定义一个常量，消除魔数 "-1"
+  static constexpr SlotNum INVALID_SLOT = -1;
+
+  // 3. 修改默认构造函数，确保 RID 在创建时就是无效的
+  RID() : page_num(BP_INVALID_PAGE_NUM), slot_num(INVALID_SLOT) {}
+
+  // 4. 保留您已有的构造函数
   RID(const PageNum _page_num, const SlotNum _slot_num) : page_num(_page_num), slot_num(_slot_num) {}
+
+  // 5. 添加核心的 is_valid() 方法
+  bool is_valid() const {
+    // 一个有效的 RID 必须同时拥有有效的页号和槽位号
+    return page_num != BP_INVALID_PAGE_NUM && slot_num != INVALID_SLOT;
+  }
+
+  // 6. [推荐] 添加一个静态工厂方法，用于生成无效的RID，提高代码可读性
+  static RID invalid() {
+    return {BP_INVALID_PAGE_NUM, INVALID_SLOT};
+  }
 
   const string to_string() const
   {
@@ -213,20 +231,32 @@ public:
     return RC::SUCCESS;
   }
 
-  RC set_field(int field_offset, int field_len, char *data)
-  {
-    if (!owner_) {
-      LOG_ERROR("cannot set field when record does not own the memory");
-      return RC::INTERNAL;
-    }
-    if (field_offset + field_len > len_) {
-      LOG_ERROR("invalid offset or length. offset=%d, length=%d, total length=%d", field_offset, field_len, len_);
-      return RC::INVALID_ARGUMENT;
-    }
-
-    memcpy(data_ + field_offset, data, field_len);
-    return RC::SUCCESS;
+// record.h
+RC set_field(int field_offset, int field_len, const char *data, int data_len)
+{
+  if (!owner_) {
+    LOG_ERROR("cannot set field when record does not own the memory");
+    return RC::INTERNAL;
   }
+  if (field_offset + field_len > len_) {
+    LOG_ERROR("invalid offset or length. offset=%d, length=%d, total length=%d", field_offset, field_len, len_);
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 1. 计算真正需要拷贝的长度，取 字段定义长度 和 新数据实际长度 的较小值
+  int copy_len = std::min(field_len, data_len);
+  
+  // 2. 【正确实现】使用 data_ + field_offset 作为目标地址，而不是修改 data_
+  memcpy(data_ + field_offset, data, copy_len);
+
+  // 3. (可选但推荐) 如果字段是定长的，且新数据比字段短，用'\0'填充剩余部分
+  //    这可以清除旧数据残留，保证数据清洁
+  if (copy_len < field_len) {
+    memset(data_ + field_offset + copy_len, 0, field_len - copy_len);
+  }
+  
+  return RC::SUCCESS;
+}
 
   RC reset_filed(int field_offset, int field_len)
   {

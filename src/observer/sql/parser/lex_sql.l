@@ -73,6 +73,8 @@ QUOTE            [\'\"]
 /* 2. 写在最前面的优先 */
 
 /* yylval 就可以认为是 yacc 中 %union 定义的结构体(union 结构) */
+/* 注意使用双引号括起来的是C++字符串字面量，而使用 Flex 正则表达式规则不需要使用双引号，所以在匹配由单引号或者双引号括起来的字符串时，使用转义字符进行处理，表示匹配一个单引号或双引号，将其作为正则表达式的一部分进行处理 */ 
+/* 由于 yytext 是 Flex 内部存放匹配到的文本的临时缓冲区，内容会不断改变，所以使用 strdup() 对其进行复制再返回指针给 yylval->cstring，而不是直接将 yytext 传递给 cstring */
 %%
 
 {WHITE_SPACE}                                        // ignore whitespace
@@ -111,6 +113,7 @@ ROLLBACK                                RETURN_TOKEN(TRX_ROLLBACK);
 INT                                     RETURN_TOKEN(INT_T);
 CHAR                                    RETURN_TOKEN(STRING_T);
 FLOAT                                   RETURN_TOKEN(FLOAT_T);
+DATE                                    RETURN_TOKEN(DATE_T);
 VECTOR                                  RETURN_TOKEN(VECTOR_T);
 LOAD                                    RETURN_TOKEN(LOAD);
 DATA                                    RETURN_TOKEN(DATA);

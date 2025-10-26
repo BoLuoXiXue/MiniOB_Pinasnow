@@ -31,12 +31,14 @@ public:
   RC insert_record(Record &record) override;
   RC insert_chunk(const Chunk &chunk) override { return RC::UNIMPLEMENTED; }
   RC delete_record(const Record &record) override { return RC::UNIMPLEMENTED; }
+  RC update_record(const Record &old_record, Record &new_record, Trx *trx) override;
   RC insert_record_with_trx(Record &record, Trx *trx) override { return RC::UNIMPLEMENTED; }
   RC delete_record_with_trx(const Record &record, Trx *trx) override { return RC::UNIMPLEMENTED; }
   RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx) override
   {
     return RC::UNIMPLEMENTED;
   }
+  RC update_record_inplace(const Record &record) override { return RC::UNIMPLEMENTED; }
   RC get_record(const RID &rid, Record &record) override { return RC::UNIMPLEMENTED; }
 
   RC create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name) override { return RC::UNIMPLEMENTED; }
@@ -49,6 +51,8 @@ public:
   Index *find_index_by_field(const char *field_name) const override { return nullptr; }
   RC     open() override;
   RC     init() override { return RC::UNIMPLEMENTED; }
+
+  RC     drop_physical_files() override;
 
 private:
   Db              *db_;

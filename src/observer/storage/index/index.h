@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/field/field_meta.h"
 #include "storage/index/index_meta.h"
 #include "storage/record/record_manager.h"
+#include "storage/index/bplus_tree.h" // 为了使用 BplusTreeOperationType
 
 class IndexScanner;
 
@@ -110,6 +111,6 @@ public:
    * 遍历元素数据
    * 如果没有更多的元素，返回RECORD_EOF
    */
-  virtual RC next_entry(RID *rid) = 0;
+  virtual RC next_entry(RID *rid) = 0;  
   virtual RC destroy()            = 0;
 };

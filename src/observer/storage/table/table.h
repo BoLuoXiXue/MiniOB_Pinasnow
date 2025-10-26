@@ -70,6 +70,11 @@ public:
   RC open(Db *db, const char *meta_file, const char *base_dir);
 
   /**
+   * @brief 删除与此表相关的所有物理文件（元数据、数据、索引等）
+   */
+  RC drop_physical_files();
+
+  /**
    * @brief 根据给定的字段生成一个记录/行
    * @details 通常是由用户传过来的字段，按照schema信息组装成一个record。
    * @param value_num 字段的个数
@@ -87,7 +92,7 @@ public:
 
   RC insert_chunk(const Chunk &chunk);
   RC delete_record(const Record &record);
-
+  RC update_record(const Record &old_record, Record &new_record, Trx *trx);
   RC insert_record_with_trx(Record &record, Trx *trx);
   RC delete_record_with_trx(const Record &record, Trx *trx);
   RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx);

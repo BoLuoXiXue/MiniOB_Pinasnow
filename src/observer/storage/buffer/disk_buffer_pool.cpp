@@ -814,11 +814,13 @@ RC BufferPoolManager::create_file(const char *file_name)
   Page page;
   memset(&page, 0, BP_PAGE_SIZE);
 
+  // 内存覆盖（Overlay），将 BPFileHeader 结构覆盖到 page.data 上，对齐两指针地址
   BPFileHeader *file_header    = (BPFileHeader *)page.data;
   file_header->allocated_pages = 1;
   file_header->page_count      = 1;
   file_header->buffer_pool_id  = next_buffer_pool_id_.fetch_add(1);
 
+  // bitmap 的第一个字节的最低位，对应的是文件中的第 0 个页面 (Page 0)
   char *bitmap = file_header->bitmap;
   bitmap[0] |= 0x01;
   if (lseek(fd, 0, SEEK_SET) == -1) {
