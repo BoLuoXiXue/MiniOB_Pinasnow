@@ -161,12 +161,14 @@ RC PlainCommunicator::write_result(SessionEvent *event, bool &need_disconnect)
 {
   RC rc = write_result_internal(event, need_disconnect);
   if (!need_disconnect) {
+    // 发送调试信息
     RC rc1 = write_debug(event, need_disconnect);
     if (OB_FAIL(rc1)) {
       LOG_WARN("failed to send debug info to client. rc=%s, err=%s", strrc(rc), strerror(errno));
     }
   }
   if (!need_disconnect) {
+    // 写入消息分隔符，plain 协议中使用 '\0' 作为消息分隔符
     rc = writer_->writen(send_message_delimiter_.data(), send_message_delimiter_.size());
     if (OB_FAIL(rc)) {
       LOG_ERROR("Failed to send data back to client. ret=%s, error=%s", strrc(rc), strerror(errno));
@@ -174,6 +176,7 @@ RC PlainCommunicator::write_result(SessionEvent *event, bool &need_disconnect)
       return rc;
     }
   }
+  // 刷新输出缓冲区
   writer_->flush();  // TODO handle error
   return rc;
 }
@@ -182,10 +185,12 @@ RC PlainCommunicator::write_result_internal(SessionEvent *event, bool &need_disc
 {
   RC rc = RC::SUCCESS;
 
+  // 默认需要断开连接，除非有结果集返回且发送成功
   need_disconnect = true;
 
   SqlResult *sql_result = event->sql_result();
 
+  // 判断是否有错误发生以及是否有结果集需要返回（如果有结果集则需要 executor 阶段往 sql_result 中设置物理算子）
   if (RC::SUCCESS != sql_result->return_code() || !sql_result->has_operator()) {
     return write_state(event, need_disconnect);
   }
@@ -202,7 +207,9 @@ RC PlainCommunicator::write_result_internal(SessionEvent *event, bool &need_disc
 
   for (int i = 0; i < cell_num; i++) {
     const TupleCellSpec &spec  = schema.cell_at(i);
+    // TupleCellSpec 中的 alias，一般是表达式中的 name() 返回的值，即用户输入的表达式内容
     const char          *alias = spec.alias();
+    // 将所有列的别名（alias）用 | 分隔后发送给客户端
     if (nullptr != alias || alias[0] != 0) {
       if (0 != i) {
         const char *delim = " | ";
@@ -225,6 +232,7 @@ RC PlainCommunicator::write_result_internal(SessionEvent *event, bool &need_disc
     }
   }
 
+  // 有表头，则发送一个换行符
   if (cell_num > 0) {
     char newline = '\n';
 
@@ -236,6 +244,7 @@ RC PlainCommunicator::write_result_internal(SessionEvent *event, bool &need_disc
     }
   }
 
+  // 选择迭代模式，发送结果集数据
   rc = RC::SUCCESS;
   if (event->session()->get_execution_mode() == ExecutionMode::CHUNK_ITERATOR
       && event->session()->used_chunk_mode()) {
@@ -274,6 +283,7 @@ RC PlainCommunicator::write_tuple_result(SqlResult *sql_result)
 {
   RC rc = RC::SUCCESS;
   Tuple *tuple = nullptr;
+  // next_tuple 函数调用算子的 next 函数和 current_tuple 函数逐条获取 tuple
   while (RC::SUCCESS == (rc = sql_result->next_tuple(tuple))) {
     assert(tuple != nullptr);
 

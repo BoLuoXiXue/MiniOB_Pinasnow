@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/value.h"
 #include "common/sys/rc.h"
 
+// 表示由表达式计算结果组成的元组，和 ProjectTuple 不同的只在与 tuple 指针是否可以为空。因此 ExpressionTuple 更通用一些。
 template <typename ExprPointerType>
 class ExpressionTuple : public Tuple
 {
@@ -86,5 +87,6 @@ private:
 
 private:
   const vector<ExprPointerType> &expressions_;
+  // ProjectTuple 中该指针不能为空，否则出错。
   const Tuple                   *child_tuple_ = nullptr;
 };

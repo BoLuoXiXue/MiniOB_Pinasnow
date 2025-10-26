@@ -44,11 +44,12 @@ public:
 
     int cell_num = tuple_.cell_num();
     for (int i = 0; i < cell_num; i++) {
-      Value value;
-      rc = tuple_.cell_at(i, value);
-      if (OB_FAIL(rc)) {
-        return rc;
-      }
+      // cell_at 这里的无效操作，value 是局部变量，不会被使用到
+      // Value value;
+      // rc = tuple_.cell_at(i, value);
+      // if (OB_FAIL(rc)) {
+      //   return rc;
+      // }
     }
     return RC::SUCCESS;
   }

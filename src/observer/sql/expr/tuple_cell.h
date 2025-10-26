@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "storage/field/field_meta.h"
 
+// 元组中的单个单元格，包含字段信息
 class TupleCellSpec final
 {
 public:
