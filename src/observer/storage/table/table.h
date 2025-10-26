@@ -92,7 +92,7 @@ public:
 
   RC insert_chunk(const Chunk &chunk);
   RC delete_record(const Record &record);
-  virtual RC update_record(const Record &old_record, Record &new_record, Trx *trx);
+  RC update_record(const Record &old_record, Record &new_record, Trx *trx);
   RC insert_record_with_trx(Record &record, Trx *trx);
   RC delete_record_with_trx(const Record &record, Trx *trx);
   RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx);
