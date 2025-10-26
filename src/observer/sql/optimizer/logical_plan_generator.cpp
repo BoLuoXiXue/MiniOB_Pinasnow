@@ -151,50 +151,56 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
-  RC                                  rc = RC::SUCCESS;
+  RC rc = RC::SUCCESS;
+
   vector<unique_ptr<Expression>> cmp_exprs;
   const vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
-  // 根据过滤单元构建表达式树
+
+  // 遍历每个 FilterUnit，构建比较表达式
   for (const FilterUnit *filter_unit : filter_units) {
-    const FilterObj &filter_obj_left  = filter_unit->left();
-    const FilterObj &filter_obj_right = filter_unit->right();
+    // 获取左右表达式（已经是绑定后的表达式）
+    const unique_ptr<Expression> &left_expr  = filter_unit->left();
+    const unique_ptr<Expression> &right_expr = filter_unit->right();
 
-    // 根据条件左右两侧是属性还是值，创建相应的表达式节点
-    unique_ptr<Expression> left(filter_obj_left.is_attr
-                                    ? static_cast<Expression *>(new FieldExpr(filter_obj_left.field))
-                                    : static_cast<Expression *>(new ValueExpr(filter_obj_left.value)));
+    // 复制表达式（因为需要转移所有权）
+    unique_ptr<Expression> left  = left_expr->copy();
+    unique_ptr<Expression> right = right_expr->copy();
 
-    unique_ptr<Expression> right(filter_obj_right.is_attr
-                                     ? static_cast<Expression *>(new FieldExpr(filter_obj_right.field))
-                                     : static_cast<Expression *>(new ValueExpr(filter_obj_right.value)));
-    // 左右表达式的 value_type 即 attr_type 可能不同，需要进行隐式类型转换
+    // 类型转换处理：如果左右表达式值的类型不同，需要进行隐式类型转换
     if (left->value_type() != right->value_type()) {
       // 计算隐式转换的代价，选择代价较小的一方进行转换
       auto left_to_right_cost = implicit_cast_cost(left->value_type(), right->value_type());
       auto right_to_left_cost = implicit_cast_cost(right->value_type(), left->value_type());
+
       if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {
+        // 左侧转换为右侧类型
         ExprType left_type = left->type();
-        auto cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
-        // 如果是 ValueExpr 则尝试直接得到相应的 value 转换后的值（cast_expr->try_get_value）
+        auto     cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
+
+        // 如果是常量表达式，尝试直接计算转换后的值
         if (left_type == ExprType::VALUE) {
           Value left_val;
-          if (OB_FAIL(rc = cast_expr->try_get_value(left_val)))
-          {
-            LOG_WARN("failed to get value from left child", strrc(rc));
+          rc = cast_expr->try_get_value(left_val);
+          if (OB_FAIL(rc)) {
+            LOG_WARN("failed to get value from left child. rc=%s", strrc(rc));
             return rc;
           }
           left = make_unique<ValueExpr>(left_val);
         } else {
           left = std::move(cast_expr);
         }
+
       } else if (right_to_left_cost < left_to_right_cost && right_to_left_cost != INT32_MAX) {
+        // 右侧转换为左侧类型
         ExprType right_type = right->type();
-        auto cast_expr = make_unique<CastExpr>(std::move(right), left->value_type());
+        auto     cast_expr  = make_unique<CastExpr>(std::move(right), left->value_type());
+
+        // 如果是常量表达式，尝试直接计算转换后的值
         if (right_type == ExprType::VALUE) {
           Value right_val;
-          if (OB_FAIL(rc = cast_expr->try_get_value(right_val)))
-          {
-            LOG_WARN("failed to get value from right child", strrc(rc));
+          rc = cast_expr->try_get_value(right_val);
+          if (OB_FAIL(rc)) {
+            LOG_WARN("failed to get value from right child. rc=%s", strrc(rc));
             return rc;
           }
           right = make_unique<ValueExpr>(right_val);
@@ -203,20 +209,26 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
         }
 
       } else {
+        // 无法进行类型转换
         rc = RC::UNSUPPORTED;
-        LOG_WARN("unsupported cast from %s to %s", attr_type_to_string(left->value_type()), attr_type_to_string(right->value_type()));
+        LOG_WARN("unsupported cast from %s to %s", 
+                 attr_type_to_string(left->value_type()), 
+                 attr_type_to_string(right->value_type()));
         return rc;
       }
     }
 
+    // 创建比较表达式
     ComparisonExpr *cmp_expr = new ComparisonExpr(filter_unit->comp(), std::move(left), std::move(right));
     cmp_exprs.emplace_back(cmp_expr);
   }
 
+  // 构建谓词逻辑算子
   unique_ptr<PredicateLogicalOperator> predicate_oper;
   if (!cmp_exprs.empty()) {
+    // 使用 AND 连接所有比较表达式
     unique_ptr<ConjunctionExpr> conjunction_expr(new ConjunctionExpr(ConjunctionExpr::Type::AND, cmp_exprs));
-    // 最后从联结表达式创建谓词逻辑算子
+    // 从联结表达式创建谓词逻辑算子
     predicate_oper = unique_ptr<PredicateLogicalOperator>(new PredicateLogicalOperator(std::move(conjunction_expr)));
   }
 
