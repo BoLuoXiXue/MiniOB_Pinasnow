@@ -382,14 +382,6 @@ RC HeapTableEngine::drop_physical_files()
   return rc;
 }
 
-RC HeapTableEngine::delete_all_index_entries(const Record &record)
-{
-  // 调用已有的私有辅助函数来删除所有索引条目。
-  // 第二个参数为 `false`，意味着即使某个索引中找不到对应的条目也不会报错，
-  // 这使得此操作对于逻辑删除更加健壮。
-  return delete_entry_of_indexes(record.data(), record.rid(), false);
-}
-
 RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
 {
     const TableMeta &meta = *table_meta_;
@@ -439,9 +431,9 @@ RC HeapTableEngine::update_record_inplace(const Record &record)
 
 RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
 {
-  // 步骤 1: 使用 old_record 的值删除所有相关的旧索引条目。
-  // 我们使用已有的 delete_all_index_entries 辅助函数。
-  RC rc = delete_all_index_entries(old_record);
+  // 步骤 1: 直接调用私有辅助函数删除旧索引条目。
+  // 第三个参数为 `false`，表示即使某个索引中找不到对应条目也不报错。
+  RC rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
     return rc;

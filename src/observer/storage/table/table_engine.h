@@ -63,7 +63,6 @@ public:
    * @brief 删除此存储引擎管理的所有物理文件（例如数据、索引文件）
    */
   virtual RC     drop_physical_files()                                                       = 0;
-  virtual RC     delete_all_index_entries(const Record &record) { return RC::UNSUPPORTED; }
 
 protected:
   TableMeta *table_meta_ = nullptr;
