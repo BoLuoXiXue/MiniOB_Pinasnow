@@ -17,6 +17,11 @@ See the Mulan PSL v2 for more details. */
 #include "storage/table/table.h"
 #include "storage/db/db.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+
 BplusTreeIndex::~BplusTreeIndex() noexcept { close(); }
 
 namespace {
@@ -159,7 +164,34 @@ IndexScanner *BplusTreeIndex::create_scanner(
     const char *left_key, int left_len, bool left_inclusive, const char *right_key, int right_len, bool right_inclusive)
 {
   BplusTreeIndexScanner *index_scanner = new BplusTreeIndexScanner(index_handler_);
-  RC rc = index_scanner->open(left_key, left_len, left_inclusive, right_key, right_len, right_inclusive);
+
+  std::vector<char> left_key_buffer;
+  std::vector<char> right_key_buffer;
+  const char       *expanded_left_key  = left_key;
+  const char       *expanded_right_key = right_key;
+  int               expanded_left_len  = left_len;
+  int               expanded_right_len = right_len;
+
+  if (left_key != nullptr && left_len > 0) {
+    if (!expand_scan_key(left_key, left_len, true /*is_left_bound*/, left_key_buffer, expanded_left_key, expanded_left_len)) {
+      delete index_scanner;
+      return nullptr;
+    }
+  }
+
+  if (right_key != nullptr && right_len > 0) {
+    if (!expand_scan_key(right_key, right_len, false /*is_left_bound*/, right_key_buffer, expanded_right_key, expanded_right_len)) {
+      delete index_scanner;
+      return nullptr;
+    }
+  }
+
+  RC rc = index_scanner->open(expanded_left_key,
+      expanded_left_len,
+      left_inclusive,
+      expanded_right_key,
+      expanded_right_len,
+      right_inclusive);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to open index scanner. rc=%d:%s", rc, strrc(rc));
     delete index_scanner;
@@ -169,6 +201,112 @@ IndexScanner *BplusTreeIndex::create_scanner(
 }
 
 RC BplusTreeIndex::sync() { return index_handler_.sync(); }
+
+bool BplusTreeIndex::expand_scan_key(const char *key,
+    int key_len,
+    bool is_left_bound,
+    std::vector<char> &buffer,
+    const char *&expanded_key,
+    int &expanded_len) const
+{
+  if (key_len <= 0 || key == nullptr) {
+    expanded_key = nullptr;
+    expanded_len = 0;
+    return true;
+  }
+
+  if (key_len == attr_length_) {
+    expanded_key = key;
+    expanded_len = key_len;
+    return true;
+  }
+
+  if (key_len > attr_length_) {
+    LOG_WARN("invalid scan key length. key_len=%d, attr_length=%d", key_len, attr_length_);
+    return false;
+  }
+
+  int    consumed = 0;
+  size_t column_index = 0;
+  while (column_index < field_lengths_.size() && consumed < key_len) {
+    const int      column_len  = field_lengths_[column_index];
+    const AttrType column_type = field_metas_[column_index]->type();
+    if (consumed + column_len > key_len) {
+      if (column_type == AttrType::CHARS) {
+        consumed = key_len;
+        column_index++;
+        break;
+      }
+
+      LOG_WARN("scan key length does not align with column boundaries. key_len=%d, consumed=%d, column_len=%d",
+          key_len,
+          consumed,
+          column_len);
+      return false;
+    }
+    consumed += column_len;
+    column_index++;
+  }
+
+  if (consumed != key_len) {
+    LOG_WARN("failed to consume all key bytes. key_len=%d, consumed=%d", key_len, consumed);
+    return false;
+  }
+
+  buffer.assign(attr_length_, 0);
+  memcpy(buffer.data(), key, key_len);
+
+  for (size_t idx = column_index; idx < field_metas_.size(); ++idx) {
+    char *slot = buffer.data() + field_offsets_[idx];
+    write_bound_value(*field_metas_[idx], is_left_bound, slot);
+  }
+
+  expanded_key = buffer.data();
+  expanded_len = attr_length_;
+  return true;
+}
+
+void BplusTreeIndex::write_bound_value(const FieldMeta &field_meta, bool is_left_bound, char *dest) const
+{
+  const int len = field_meta.len();
+  switch (field_meta.type()) {
+    case AttrType::INTS:
+    case AttrType::DATES: {
+      const int32_t value = is_left_bound ? std::numeric_limits<int32_t>::min() : std::numeric_limits<int32_t>::max();
+      memcpy(dest, &value, std::min<int>(len, sizeof(value)));
+      if (len > static_cast<int>(sizeof(value))) {
+        const char pad = value < 0 ? static_cast<char>(0xFF) : 0x00;
+        memset(dest + sizeof(value), pad, len - sizeof(value));
+      }
+      break;
+    }
+    case AttrType::FLOATS: {
+      const float value = is_left_bound ? std::numeric_limits<float>::lowest() : std::numeric_limits<float>::max();
+      memcpy(dest, &value, std::min<int>(len, sizeof(value)));
+      if (len > static_cast<int>(sizeof(value))) {
+        const char pad = value < 0 ? static_cast<char>(0xFF) : 0x00;
+        memset(dest + sizeof(value), pad, len - sizeof(value));
+      }
+      break;
+    }
+    case AttrType::BOOLEANS: {
+      const int32_t value = is_left_bound ? 0 : 1;
+      memcpy(dest, &value, std::min<int>(len, static_cast<int>(sizeof(value))));
+      if (len > static_cast<int>(sizeof(value))) {
+        memset(dest + sizeof(value), 0, len - sizeof(value));
+      }
+      break;
+    }
+    case AttrType::CHARS: {
+      memset(dest, is_left_bound ? 0x00 : static_cast<char>(0xFF), len);
+      break;
+    }
+    default: {
+      memset(dest, is_left_bound ? 0x00 : static_cast<char>(0xFF), len);
+      break;
+    }
+  }
+}
 
 void BplusTreeIndex::build_key_buffer(const char *record, std::vector<char> &buffer) const
 {

@@ -51,6 +51,14 @@ public:
   RC sync() override;
 
 private:
+  bool expand_scan_key(const char *key,
+      int key_len,
+      bool is_left_bound,
+      std::vector<char> &buffer,
+      const char *&expanded_key,
+      int &expanded_len) const;
+  void write_bound_value(const FieldMeta &field_meta, bool is_left_bound, char *dest) const;
+
   void build_key_buffer(const char *record, std::vector<char> &buffer) const;
 
   bool             inited_ = false;
