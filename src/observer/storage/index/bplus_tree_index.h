@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 
 #pragma once
 
+#include <vector>
+
 #include "storage/index/bplus_tree.h"
 #include "storage/index/index.h"
 
@@ -27,8 +29,14 @@ public:
   BplusTreeIndex() = default;
   virtual ~BplusTreeIndex() noexcept;
 
-  RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta) override;
-  RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta) override;
+  RC create(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas) override;
+  RC open(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas) override;
   RC close();
 
   RC insert_entry(const char *record, const RID *rid) override;
@@ -43,9 +51,14 @@ public:
   RC sync() override;
 
 private:
+  void build_key_buffer(const char *record, std::vector<char> &buffer) const;
+
   bool             inited_ = false;
   Table           *table_  = nullptr;
   BplusTreeHandler index_handler_;
+  int32_t          attr_length_ = 0;
+  std::vector<int32_t> field_offsets_;
+  std::vector<int32_t> field_lengths_;
 };
 
 /**

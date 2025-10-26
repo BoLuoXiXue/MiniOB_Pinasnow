@@ -18,6 +18,8 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include <string.h>
+#include <cstdint>
+#include <vector>
 
 #include "common/lang/comparator.h"
 #include "common/lang/memory.h"
@@ -58,27 +60,48 @@ class AttrComparator
 public:
   void init(AttrType type, int length)
   {
-    attr_type_   = type;
-    attr_length_ = length;
+    std::vector<AttrType> types = {type};
+    std::vector<int>      lens  = {length};
+    std::vector<int>      offs  = {0};
+    init(types, lens, offs);
+  }
+
+  void init(const std::vector<AttrType> &types, const std::vector<int> &lengths, const std::vector<int> &offsets)
+  {
+    attr_types_   = types;
+    attr_lengths_ = lengths;
+    attr_offsets_ = offsets;
+
+    attr_length_ = 0;
+    for (int len : attr_lengths_) {
+      attr_length_ += len;
+    }
   }
 
   int attr_length() const { return attr_length_; }
 
   int operator()(const char *v1, const char *v2) const
   {
-    // TODO: optimized the comparison
-    Value left;
-    left.set_type(attr_type_);
-    left.set_data(v1, attr_length_);
-    Value right;
-    right.set_type(attr_type_);
-    right.set_data(v2, attr_length_);
-    return DataType::type_instance(attr_type_)->compare(left, right);
+    for (size_t i = 0; i < attr_types_.size(); ++i) {
+      Value left;
+      left.set_type(attr_types_[i]);
+      left.set_data(v1 + attr_offsets_[i], attr_lengths_[i]);
+      Value right;
+      right.set_type(attr_types_[i]);
+      right.set_data(v2 + attr_offsets_[i], attr_lengths_[i]);
+      int result = DataType::type_instance(attr_types_[i])->compare(left, right);
+      if (result != 0) {
+        return result;
+      }
+    }
+    return 0;
   }
 
 private:
-  AttrType attr_type_;
-  int      attr_length_;
+  std::vector<AttrType> attr_types_;
+  std::vector<int>      attr_lengths_;
+  std::vector<int>      attr_offsets_;
+  int                   attr_length_ = 0;
 };
 
 /**
@@ -89,7 +112,18 @@ private:
 class KeyComparator
 {
 public:
-  void init(AttrType type, int length) { attr_comparator_.init(type, length); }
+  void init(AttrType type, int length)
+  {
+    std::vector<AttrType> types = {type};
+    std::vector<int>      lens  = {length};
+    std::vector<int>      offs  = {0};
+    init(types, lens, offs);
+  }
+
+  void init(const std::vector<AttrType> &types, const std::vector<int> &lengths, const std::vector<int> &offsets)
+  {
+    attr_comparator_.init(types, lengths, offsets);
+  }
 
   const AttrComparator &attr_comparator() const { return attr_comparator_; }
 
@@ -101,7 +135,7 @@ public:
     if (result != 0) {
       return result;
     }
-
+    // TODO：多字段属性比较
     // Then, compare by RID
     const RID *rid1 = (const RID *)(v1 + attr_comparator_.attr_length());
     const RID *rid2 = (const RID *)(v2 + attr_comparator_.attr_length());
@@ -121,21 +155,52 @@ class AttrPrinter
 public:
   void init(AttrType type, int length)
   {
-    attr_type_   = type;
-    attr_length_ = length;
+    std::vector<AttrType> types = {type};
+    std::vector<int>      lens  = {length};
+    std::vector<int>      offs  = {0};
+    init(types, lens, offs);
+  }
+
+  void init(const std::vector<AttrType> &types, const std::vector<int> &lengths, const std::vector<int> &offsets)
+  {
+    attr_types_   = types;
+    attr_lengths_ = lengths;
+    attr_offsets_ = offsets;
+    attr_length_  = 0;
+    for (int len : attr_lengths_) {
+      attr_length_ += len;
+    }
   }
 
   int attr_length() const { return attr_length_; }
 
   string operator()(const char *v) const
   {
-    Value value(attr_type_, const_cast<char *>(v), attr_length_);
-    return value.to_string();
+    stringstream ss;
+    bool         multi_attr = attr_types_.size() > 1;
+    if (multi_attr) {
+      ss << "(";
+    }
+
+    for (size_t i = 0; i < attr_types_.size(); ++i) {
+      if (i != 0) {
+        ss << ",";
+      }
+      Value value(attr_types_[i], const_cast<char *>(v + attr_offsets_[i]), attr_lengths_[i]);
+      ss << value.to_string();
+    }
+
+    if (multi_attr) {
+      ss << ")";
+    }
+    return ss.str();
   }
 
 private:
-  AttrType attr_type_;
-  int      attr_length_;
+  std::vector<AttrType> attr_types_;
+  std::vector<int>      attr_lengths_;
+  std::vector<int>      attr_offsets_;
+  int                   attr_length_ = 0;
 };
 
 /**
@@ -145,7 +210,10 @@ private:
 class KeyPrinter
 {
 public:
-  void init(AttrType type, int length) { attr_printer_.init(type, length); }
+  void init(const std::vector<AttrType> &types, const std::vector<int> &lengths, const std::vector<int> &offsets)
+  {
+    attr_printer_.init(types, lengths, offsets);
+  }
 
   const AttrPrinter &attr_printer() const { return attr_printer_; }
 
@@ -171,6 +239,8 @@ private:
  */
 struct IndexFileHeader
 {
+  static constexpr int MAX_COLUMN_COUNT = 16;
+
   IndexFileHeader()
   {
     memset(this, 0, sizeof(IndexFileHeader));
@@ -181,7 +251,11 @@ struct IndexFileHeader
   int32_t  leaf_max_size;      ///< 叶子节点最大的键值对数
   int32_t  attr_length;        ///< 键值的长度
   int32_t  key_length;         ///< attr length + sizeof(RID)
-  AttrType attr_type;          ///< 键值的类型
+  AttrType attr_type;          ///< 键值的类型(首列)
+  int32_t  column_count;       ///< 组成索引的列数
+  AttrType column_types[MAX_COLUMN_COUNT];
+  int32_t  column_lengths[MAX_COLUMN_COUNT];
+  int32_t  column_offsets[MAX_COLUMN_COUNT];
 
   const string to_string() const
   {
@@ -190,6 +264,7 @@ struct IndexFileHeader
     ss << "attr_length:" << attr_length << ","
        << "key_length:" << key_length << ","
        << "attr_type:" << attr_type_to_string(attr_type) << ","
+       << "column_count:" << column_count << ","
        << "root_page:" << root_page << ","
        << "internal_max_size:" << internal_max_size << ","
        << "leaf_max_size:" << leaf_max_size << ";";
@@ -462,10 +537,32 @@ public:
    * @param internal_max_size 内部节点最大大小
    * @param leaf_max_size 叶子节点最大大小
    */
-  RC create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, AttrType attr_type, int attr_length,
-      int internal_max_size = -1, int leaf_max_size = -1);
-  RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool, AttrType attr_type, int attr_length,
-      int internal_max_size = -1, int leaf_max_size = -1);
+  RC create(LogHandler &log_handler,
+    BufferPoolManager &bpm,
+    const char *file_name,
+    const std::vector<AttrType> &attr_types,
+    const std::vector<int32_t> &attr_lengths,
+    int internal_max_size = -1,
+    int leaf_max_size     = -1);
+  RC create(LogHandler &log_handler,
+    BufferPoolManager &bpm,
+    const char *file_name,
+    AttrType attr_type,
+    int32_t attr_length,
+    int internal_max_size = -1,
+    int leaf_max_size     = -1);
+  RC create(LogHandler &log_handler,
+    DiskBufferPool &buffer_pool,
+    const std::vector<AttrType> &attr_types,
+    const std::vector<int32_t> &attr_lengths,
+    int internal_max_size = -1,
+    int leaf_max_size     = -1);
+  RC create(LogHandler &log_handler,
+    DiskBufferPool &buffer_pool,
+    AttrType attr_type,
+    int32_t attr_length,
+    int internal_max_size = -1,
+    int leaf_max_size     = -1);
 
   /**
    * @brief 打开一个B+树

@@ -29,6 +29,70 @@ using namespace common;
  */
 #define FIRST_INDEX_PAGE 1
 
+namespace {
+
+std::vector<int32_t> build_offsets(const std::vector<int32_t> &lengths)
+{
+  std::vector<int32_t> offsets;
+  offsets.reserve(lengths.size());
+  int32_t running_offset = 0;
+  for (int32_t len : lengths) {
+    offsets.push_back(running_offset);
+    running_offset += len;
+  }
+  return offsets;
+}
+
+void normalize_header(IndexFileHeader &header, std::vector<AttrType> &types, std::vector<int32_t> &lengths,
+    std::vector<int32_t> &offsets)
+{
+  int32_t column_count = header.column_count;
+  if (column_count <= 0) {
+    column_count              = 1;
+    header.column_count       = column_count;
+    header.column_types[0]    = header.attr_type;
+    header.column_lengths[0]  = header.attr_length;
+    header.column_offsets[0]  = 0;
+  }
+
+  types.assign(header.column_types, header.column_types + column_count);
+  lengths.assign(header.column_lengths, header.column_lengths + column_count);
+  offsets.assign(header.column_offsets, header.column_offsets + column_count);
+
+  bool regenerate_offsets = false;
+  for (int32_t i = 0; i < column_count; ++i) {
+    if (lengths[i] <= 0) {
+      // fallback: treat invalid length using header.attr_length for single column
+      if (column_count == 1) {
+        lengths[i] = header.attr_length;
+      } else {
+        // cannot recover composite layout without metadata
+        regenerate_offsets = true;
+      }
+    }
+    if (i > 0 && offsets[i] == 0) {
+      regenerate_offsets = true;
+    }
+  }
+
+  if (regenerate_offsets) {
+    offsets = build_offsets(lengths);
+    for (int32_t i = 0; i < column_count; ++i) {
+      header.column_offsets[i] = offsets[i];
+    }
+  }
+
+  int32_t attr_length = 0;
+  for (int32_t i = 0; i < column_count; ++i) {
+    attr_length = offsets[i] + lengths[i];
+  }
+  header.attr_length = attr_length;
+  header.key_length  = attr_length + sizeof(RID);
+  header.attr_type   = types.front();
+}
+
+}  // namespace
+
 int calc_internal_page_capacity(int attr_length)
 {
   int item_size = attr_length + sizeof(RID) + sizeof(PageNum);
@@ -793,13 +857,9 @@ RC BplusTreeHandler::sync()
   return disk_buffer_pool_->flush_all_pages();
 }
 
-RC BplusTreeHandler::create(LogHandler &log_handler,
-                            BufferPoolManager &bpm,
-                            const char *file_name, 
-                            AttrType attr_type, 
-                            int attr_length, 
-                            int internal_max_size /* = -1*/,
-                            int leaf_max_size /* = -1 */)
+RC BplusTreeHandler::create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name,
+    const std::vector<AttrType> &attr_types, const std::vector<int32_t> &attr_lengths,
+    int internal_max_size /* = -1*/, int leaf_max_size /* = -1 */)
 {
   RC rc = bpm.create_file(file_name);
   if (OB_FAIL(rc)) {
@@ -817,7 +877,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
   }
   LOG_INFO("Successfully open index file %s.", file_name);
 
-  rc = this->create(log_handler, *bp, attr_type, attr_length, internal_max_size, leaf_max_size);
+  rc = this->create(log_handler, *bp, attr_types, attr_lengths, internal_max_size, leaf_max_size);
   if (OB_FAIL(rc)) {
     bpm.close_file(file_name);
     return rc;
@@ -828,12 +888,48 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
 }
 
 RC BplusTreeHandler::create(LogHandler &log_handler,
+    BufferPoolManager &bpm,
+    const char *file_name,
+    AttrType attr_type,
+    int32_t attr_length,
+    int internal_max_size /* = -1 */,
+    int leaf_max_size /* = -1 */)
+{
+  std::vector<AttrType>  types   = {attr_type};
+  std::vector<int32_t>   lengths = {attr_length};
+  return create(log_handler, bpm, file_name, types, lengths, internal_max_size, leaf_max_size);
+}
+
+RC BplusTreeHandler::create(LogHandler &log_handler,
             DiskBufferPool &buffer_pool,
-            AttrType attr_type,
-            int attr_length,
+            const std::vector<AttrType> &attr_types,
+            const std::vector<int32_t> &attr_lengths,
             int internal_max_size /* = -1 */,
             int leaf_max_size /* = -1 */)
 {
+  if (attr_types.empty() || attr_types.size() != attr_lengths.size()) {
+    LOG_WARN("invalid attribute description when creating bplus tree. type size=%zu, length size=%zu",
+        attr_types.size(), attr_lengths.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  if (attr_types.size() > IndexFileHeader::MAX_COLUMN_COUNT) {
+    LOG_WARN("too many columns in index. max=%d, got=%zu", IndexFileHeader::MAX_COLUMN_COUNT, attr_types.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  std::vector<int32_t> column_offsets;
+  column_offsets.reserve(attr_lengths.size());
+  int32_t attr_length = 0;
+  for (int32_t length : attr_lengths) {
+    if (length <= 0) {
+      LOG_WARN("invalid attribute length %d when creating index", length);
+      return RC::INVALID_ARGUMENT;
+    }
+    column_offsets.push_back(attr_length);
+    attr_length += length;
+  }
+
   if (internal_max_size < 0) {
     internal_max_size = calc_internal_page_capacity(attr_length);
   }
@@ -866,7 +962,18 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
   IndexFileHeader *file_header   = (IndexFileHeader *)pdata;
   file_header->attr_length       = attr_length;
   file_header->key_length        = attr_length + sizeof(RID);
-  file_header->attr_type         = attr_type;
+  file_header->attr_type         = attr_types.front();
+  file_header->column_count      = static_cast<int32_t>(attr_types.size());
+  for (int i = 0; i < IndexFileHeader::MAX_COLUMN_COUNT; i++) {
+    file_header->column_types[i]   = AttrType::UNDEFINED;
+    file_header->column_lengths[i] = 0;
+    file_header->column_offsets[i] = 0;
+  }
+  for (size_t i = 0; i < attr_types.size(); ++i) {
+    file_header->column_types[i]   = attr_types[i];
+    file_header->column_lengths[i] = attr_lengths[i];
+    file_header->column_offsets[i] = column_offsets[i];
+  }
   file_header->internal_max_size = internal_max_size;
   file_header->leaf_max_size     = leaf_max_size;
   file_header->root_page         = BP_INVALID_PAGE_NUM;
@@ -886,8 +993,8 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
     return RC::NOMEM;
   }
 
-  key_comparator_.init(file_header->attr_type, file_header->attr_length);
-  key_printer_.init(file_header->attr_type, file_header->attr_length);
+  key_comparator_.init(attr_types, attr_lengths, column_offsets);
+  key_printer_.init(attr_types, attr_lengths, column_offsets);
 
   /*
   虽然我们针对B+树记录了WAL，但是我们记录的都是逻辑日志，并没有记录某个页面如何修改的物理日志。
@@ -902,6 +1009,18 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
 
   LOG_INFO("Successfully create index");
   return RC::SUCCESS;
+}
+
+RC BplusTreeHandler::create(LogHandler &log_handler,
+    DiskBufferPool &buffer_pool,
+    AttrType attr_type,
+    int32_t attr_length,
+    int internal_max_size /* = -1 */,
+    int leaf_max_size /* = -1 */)
+{
+  std::vector<AttrType>  types   = {attr_type};
+  std::vector<int32_t>   lengths = {attr_length};
+  return create(log_handler, buffer_pool, types, lengths, internal_max_size, leaf_max_size);
 }
 
 RC BplusTreeHandler::open(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name)
@@ -948,6 +1067,11 @@ RC BplusTreeHandler::open(LogHandler &log_handler, DiskBufferPool &buffer_pool)
   disk_buffer_pool_ = &buffer_pool;
   log_handler_      = &log_handler;
 
+  std::vector<AttrType> attr_types;
+  std::vector<int32_t> attr_lengths;
+  std::vector<int32_t> attr_offsets;
+  normalize_header(file_header_, attr_types, attr_lengths, attr_offsets);
+
   mem_pool_item_ = make_unique<common::MemPoolItem>("b+tree");
   if (mem_pool_item_->init(file_header_.key_length) < 0) {
     LOG_WARN("Failed to init memory pool for index");
@@ -958,8 +1082,8 @@ RC BplusTreeHandler::open(LogHandler &log_handler, DiskBufferPool &buffer_pool)
   // close old page_handle
   buffer_pool.unpin_page(frame);
 
-  key_comparator_.init(file_header_.attr_type, file_header_.attr_length);
-  key_printer_.init(file_header_.attr_type, file_header_.attr_length);
+  key_comparator_.init(attr_types, attr_lengths, attr_offsets);
+  key_printer_.init(attr_types, attr_lengths, attr_offsets);
   LOG_INFO("Successfully open index");
   return RC::SUCCESS;
 }
@@ -1437,8 +1561,13 @@ RC BplusTreeHandler::recover_init_header_page(BplusTreeMiniTransaction &mtr, Fra
   header_dirty_ = false;
   frame->mark_dirty();
 
-  key_comparator_.init(file_header_.attr_type, file_header_.attr_length);
-  key_printer_.init(file_header_.attr_type, file_header_.attr_length);
+  std::vector<AttrType> attr_types;
+  std::vector<int32_t> attr_lengths;
+  std::vector<int32_t> attr_offsets;
+  normalize_header(file_header_, attr_types, attr_lengths, attr_offsets);
+
+  key_comparator_.init(attr_types, attr_lengths, attr_offsets);
+  key_printer_.init(attr_types, attr_lengths, attr_offsets);
 
   return RC::SUCCESS;
 }

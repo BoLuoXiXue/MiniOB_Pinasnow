@@ -40,7 +40,7 @@ RC PlainCommunicator::read_event(SessionEvent *&event)
   event = nullptr;
 
   constexpr size_t kChunkSize       = 4096;
-  constexpr size_t kMaxSqlByteLimit = 1024 * 1024;  // 1 MiB upper bound for plain-text requests
+  constexpr size_t kMaxSqlByteLimit = 16 * 1024 * 1024;  // 16 MiB upper bound for plain-text requests
 
   std::vector<char> chunk(kChunkSize);
   std::string       sql;

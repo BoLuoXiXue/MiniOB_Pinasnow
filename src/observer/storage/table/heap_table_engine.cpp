@@ -124,35 +124,52 @@ RC HeapTableEngine::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadW
   return rc;
 }
 
-RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name)
+RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name)
 {
-  if (common::is_blank(index_name) || nullptr == field_meta) {
-    LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or attribute_name is blank", table_meta_->name());
+  if (common::is_blank(index_name) || field_metas.empty()) {
+    LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or field list is empty", table_meta_->name());
     return RC::INVALID_ARGUMENT;
   }
 
-  if (field_meta->type() == AttrType::TEXTS) {
-    LOG_INFO("Cannot create index on TEXT column. table=%s, field=%s", table_meta_->name(), field_meta->name());
-    return RC::UNSUPPORTED;
+  for (const FieldMeta *field_meta : field_metas) {
+    if (field_meta == nullptr) {
+      LOG_INFO("Invalid field meta when creating index. table=%s, index=%s", table_meta_->name(), index_name);
+      return RC::INVALID_ARGUMENT;
+    }
+    if (field_meta->type() == AttrType::TEXTS) {
+      LOG_INFO("Cannot create index on TEXT column. table=%s, field=%s", table_meta_->name(), field_meta->name());
+      return RC::UNSUPPORTED;
+    }
   }
 
   IndexMeta new_index_meta;
 
-  RC rc = new_index_meta.init(index_name, *field_meta);
+  RC rc = new_index_meta.init(index_name, field_metas);
   if (rc != RC::SUCCESS) {
-    LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s, field_name:%s", 
-             table_meta_->name(), index_name, field_meta->name());
+    LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s", table_meta_->name(), index_name);
     return rc;
   }
 
   // 创建索引相关数据
+  auto join_field_names = [&field_metas]() {
+    std::string names;
+    for (size_t i = 0; i < field_metas.size(); ++i) {
+      if (i != 0) {
+        names += ",";
+      }
+      names += field_metas[i]->name();
+    }
+    return names;
+  };
+
   BplusTreeIndex *index      = new BplusTreeIndex();
   string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
 
-  rc = index->create(table_, index_file.c_str(), new_index_meta, *field_meta);
+  rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
   if (rc != RC::SUCCESS) {
     delete index;
-    LOG_ERROR("Failed to create bplus tree index. file name=%s, rc=%d:%s", index_file.c_str(), rc, strrc(rc));
+    LOG_ERROR("Failed to create bplus tree index. table=%s, index=%s, fields=%s, file=%s, rc=%d:%s",
+        table_meta_->name(), index_name, join_field_names().c_str(), index_file.c_str(), rc, strrc(rc));
     return rc;
   }
 
@@ -160,8 +177,8 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
   RecordScanner *scanner = nullptr;
   rc = get_record_scanner(scanner, trx, ReadWriteMode::READ_ONLY);
   if (rc != RC::SUCCESS) {
-    LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s", 
-             table_meta_->name(), index_name, strrc(rc));
+      LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s",
+        table_meta_->name(), index_name, strrc(rc));
     return rc;
   }
 
@@ -191,7 +208,7 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
   TableMeta new_table_meta(*table_meta_);
   rc = new_table_meta.add_index(new_index_meta);
   if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
+  LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
     return rc;
   }
 
@@ -222,7 +239,13 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
     return RC::IOERR_WRITE;
   }
 
-  table_meta_->swap(new_table_meta);
+
+  rc = table_meta_->add_index(new_index_meta);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to add index (%s) into table meta after persisting. table=%s, rc=%s",
+        index_name, table_meta_->name(), strrc(rc));
+    return rc;
+  }
 
   LOG_INFO("Successfully added a new index (%s) on the table (%s)", index_name, table_meta_->name());
   return rc;
@@ -325,10 +348,31 @@ RC HeapTableEngine::open()
   const int index_num = table_meta_->index_num();
   for (int i = 0; i < index_num; i++) {
     const IndexMeta *index_meta = table_meta_->index(i);
-    const FieldMeta *field_meta = table_meta_->field(index_meta->field());
-    if (field_meta == nullptr) {
-      LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
-                table_meta_->name(), index_meta->name(), index_meta->field());
+    std::vector<const FieldMeta *> field_metas;
+    const auto                    &indexed_fields = index_meta->fields();
+    if (!indexed_fields.empty()) {
+      field_metas.reserve(indexed_fields.size());
+      for (const std::string &field_name : indexed_fields) {
+        const FieldMeta *field_meta = table_meta_->field(field_name.c_str());
+        if (field_meta == nullptr) {
+          LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
+              table_meta_->name(), index_meta->name(), field_name.c_str());
+          return RC::INTERNAL;
+        }
+        field_metas.push_back(field_meta);
+      }
+    } else {
+      const FieldMeta *field_meta = table_meta_->field(index_meta->field());
+      if (field_meta == nullptr) {
+        LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
+            table_meta_->name(), index_meta->name(), index_meta->field());
+        return RC::INTERNAL;
+      }
+      field_metas.push_back(field_meta);
+    }
+
+    if (field_metas.empty()) {
+      LOG_ERROR("Index meta contains no fields. table=%s, index=%s", table_meta_->name(), index_meta->name());
       // skip cleanup
       //  do all cleanup action in destructive Table function
       return RC::INTERNAL;
@@ -337,7 +381,7 @@ RC HeapTableEngine::open()
     BplusTreeIndex *index      = new BplusTreeIndex();
     string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_meta->name());
 
-    rc = index->open(table_, index_file.c_str(), *index_meta, *field_meta);
+    rc = index->open(table_, index_file.c_str(), *index_meta, field_metas);
     if (rc != RC::SUCCESS) {
       delete index;
       LOG_ERROR("Failed to open index. table=%s, index=%s, file=%s, rc=%s",

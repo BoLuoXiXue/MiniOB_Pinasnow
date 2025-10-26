@@ -19,60 +19,121 @@ See the Mulan PSL v2 for more details. */
 
 BplusTreeIndex::~BplusTreeIndex() noexcept { close(); }
 
-RC BplusTreeIndex::create(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
+namespace {
+
+std::vector<AttrType> collect_attr_types(const std::vector<const FieldMeta *> &field_metas)
+{
+  std::vector<AttrType> types;
+  types.reserve(field_metas.size());
+  for (const FieldMeta *meta : field_metas) {
+    types.push_back(meta->type());
+  }
+  return types;
+}
+
+std::vector<int32_t> collect_attr_lengths(const std::vector<const FieldMeta *> &field_metas)
+{
+  std::vector<int32_t> lengths;
+  lengths.reserve(field_metas.size());
+  for (const FieldMeta *meta : field_metas) {
+    lengths.push_back(meta->len());
+  }
+  return lengths;
+}
+
+}  // namespace
+
+RC BplusTreeIndex::create(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas)
 {
   if (inited_) {
-    LOG_WARN("Failed to create index due to the index has been created before. file_name:%s, index:%s, field:%s",
-        file_name, index_meta.name(), index_meta.field());
+    LOG_WARN("Failed to create index due to the index has been created before. file_name:%s, index:%s",
+        file_name, index_meta.name());
     return RC::RECORD_OPENNED;
   }
 
-  Index::init(index_meta, field_meta);
+  RC rc = Index::init(index_meta, field_metas);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to init index base meta. index=%s", index_meta.name());
+    return rc;
+  }
 
-  BufferPoolManager &bpm = table->db()->buffer_pool_manager();
-  RC rc = index_handler_.create(table->db()->log_handler(), bpm, file_name, field_meta.type(), field_meta.len());
+  field_offsets_.clear();
+  field_lengths_.clear();
+  attr_length_ = 0;
+  field_offsets_.reserve(field_metas.size());
+  field_lengths_.reserve(field_metas.size());
+  for (const FieldMeta *meta : field_metas) {
+    field_offsets_.push_back(attr_length_);
+    field_lengths_.push_back(meta->len());
+    attr_length_ += meta->len();
+  }
+
+  BufferPoolManager &bpm       = table->db()->buffer_pool_manager();
+  const auto         attr_types   = collect_attr_types(field_metas);
+  const auto         attr_lengths = collect_attr_lengths(field_metas);
+
+  rc = index_handler_.create(table->db()->log_handler(), bpm, file_name, attr_types, attr_lengths);
   if (RC::SUCCESS != rc) {
-    LOG_WARN("Failed to create index_handler, file_name:%s, index:%s, field:%s, rc:%s",
-        file_name, index_meta.name(), index_meta.field(), strrc(rc));
+    LOG_WARN("Failed to create index_handler, file_name:%s, index:%s, rc:%s",
+        file_name, index_meta.name(), strrc(rc));
     return rc;
   }
 
   inited_ = true;
   table_  = table;
-  LOG_INFO("Successfully create index, file_name:%s, index:%s, field:%s",
-    file_name, index_meta.name(), index_meta.field());
+  LOG_INFO("Successfully create index, file_name:%s, index:%s", file_name, index_meta.name());
   return RC::SUCCESS;
 }
 
-RC BplusTreeIndex::open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
+RC BplusTreeIndex::open(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas)
 {
   if (inited_) {
-    LOG_WARN("Failed to open index due to the index has been initedd before. file_name:%s, index:%s, field:%s",
-        file_name, index_meta.name(), index_meta.field());
+    LOG_WARN("Failed to open index due to the index has been inited before. file_name:%s, index:%s",
+        file_name, index_meta.name());
     return RC::RECORD_OPENNED;
   }
 
-  Index::init(index_meta, field_meta);
+  RC rc = Index::init(index_meta, field_metas);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to init index base meta while opening. index=%s", index_meta.name());
+    return rc;
+  }
+
+  field_offsets_.clear();
+  field_lengths_.clear();
+  attr_length_ = 0;
+  field_offsets_.reserve(field_metas.size());
+  field_lengths_.reserve(field_metas.size());
+  for (const FieldMeta *meta : field_metas) {
+    field_offsets_.push_back(attr_length_);
+    field_lengths_.push_back(meta->len());
+    attr_length_ += meta->len();
+  }
 
   BufferPoolManager &bpm = table->db()->buffer_pool_manager();
-  RC rc = index_handler_.open(table->db()->log_handler(), bpm, file_name);
+  rc = index_handler_.open(table->db()->log_handler(), bpm, file_name);
   if (RC::SUCCESS != rc) {
-    LOG_WARN("Failed to open index_handler, file_name:%s, index:%s, field:%s, rc:%s",
-        file_name, index_meta.name(), index_meta.field(), strrc(rc));
+    LOG_WARN("Failed to open index_handler, file_name:%s, index:%s, rc:%s",
+        file_name, index_meta.name(), strrc(rc));
     return rc;
   }
 
   inited_ = true;
   table_  = table;
-  LOG_INFO("Successfully open index, file_name:%s, index:%s, field:%s",
-    file_name, index_meta.name(), index_meta.field());
+  LOG_INFO("Successfully open index, file_name:%s, index:%s", file_name, index_meta.name());
   return RC::SUCCESS;
 }
 
 RC BplusTreeIndex::close()
 {
   if (inited_) {
-    LOG_INFO("Begin to close index, index:%s, field:%s", index_meta_.name(), index_meta_.field());
+    LOG_INFO("Begin to close index, index:%s", index_meta_.name());
     index_handler_.close();
     inited_ = false;
   }
@@ -82,12 +143,16 @@ RC BplusTreeIndex::close()
 
 RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
 {
-  return index_handler_.insert_entry(record + field_meta_.offset(), rid);
+  std::vector<char> key_buffer(attr_length_);
+  build_key_buffer(record, key_buffer);
+  return index_handler_.insert_entry(key_buffer.data(), rid);
 }
 
 RC BplusTreeIndex::delete_entry(const char *record, const RID *rid)
 {
-  return index_handler_.delete_entry(record + field_meta_.offset(), rid);
+  std::vector<char> key_buffer(attr_length_);
+  build_key_buffer(record, key_buffer);
+  return index_handler_.delete_entry(key_buffer.data(), rid);
 }
 
 IndexScanner *BplusTreeIndex::create_scanner(
@@ -104,6 +169,20 @@ IndexScanner *BplusTreeIndex::create_scanner(
 }
 
 RC BplusTreeIndex::sync() { return index_handler_.sync(); }
+
+void BplusTreeIndex::build_key_buffer(const char *record, std::vector<char> &buffer) const
+{
+  if (buffer.size() != static_cast<size_t>(attr_length_)) {
+    buffer.resize(attr_length_);
+  }
+
+  for (size_t i = 0; i < field_metas_.size(); i++) {
+    const FieldMeta *field_meta = field_metas_[i];
+    const int        offset     = field_offsets_[i];
+    const int        len        = field_lengths_[i];
+    memcpy(buffer.data() + offset, record + field_meta->offset(), len);
+  }
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 BplusTreeIndexScanner::BplusTreeIndexScanner(BplusTreeHandler &tree_handler) : tree_scanner_(tree_handler) {}
