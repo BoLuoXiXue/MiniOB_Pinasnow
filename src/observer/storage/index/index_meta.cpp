@@ -22,9 +22,8 @@ See the Mulan PSL v2 for more details. */
 const static Json::StaticString FIELD_NAME("name");
 const static Json::StaticString FIELD_FIELD_NAME("field_name");
 const static Json::StaticString FIELD_FIELDS_ARRAY("fields");
-const static Json::StaticString FIELD_UNIQUE("unique");
 
-RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields, bool unique)
+RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields)
 {
   if (common::is_blank(name)) {
     LOG_ERROR("Failed to init index, name is empty.");
@@ -37,7 +36,6 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &field
   }
 
   name_ = name;
-  unique_ = unique;
   fields_.clear();
   fields_.reserve(fields.size());
   for (const FieldMeta *field : fields) {
@@ -50,10 +48,10 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &field
   return RC::SUCCESS;
 }
 
-RC IndexMeta::init(const char *name, const FieldMeta &field, bool unique)
+RC IndexMeta::init(const char *name, const FieldMeta &field)
 {
   std::vector<const FieldMeta *> metas = {&field};
-  return init(name, metas, unique);
+  return init(name, metas);
 }
 
 void IndexMeta::to_json(Json::Value &json_value) const
@@ -67,7 +65,6 @@ void IndexMeta::to_json(Json::Value &json_value) const
     }
     json_value[FIELD_FIELDS_ARRAY] = std::move(field_array);
   }
-  json_value[FIELD_UNIQUE] = unique_;
 }
 
 RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, IndexMeta &index)
@@ -75,7 +72,6 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
   const Json::Value &name_value  = json_value[FIELD_NAME];
   const Json::Value &field_value = json_value[FIELD_FIELD_NAME];
   const Json::Value &fields_array = json_value[FIELD_FIELDS_ARRAY];
-  const Json::Value &unique_value = json_value[FIELD_UNIQUE];
   if (!name_value.isString()) {
     LOG_ERROR("Index name is not a string. json value=%s", name_value.toStyledString().c_str());
     return RC::INTERNAL;
@@ -113,12 +109,7 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
     field_metas.push_back(field);
   }
 
-  bool unique = false;
-  if (unique_value.isBool()) {
-    unique = unique_value.asBool();
-  }
-
-  return index.init(name_value.asCString(), field_metas, unique);
+  return index.init(name_value.asCString(), field_metas);
 }
 
 const char *IndexMeta::name() const { return name_.c_str(); }
@@ -139,8 +130,5 @@ void IndexMeta::desc(ostream &os) const
       os << ",";
     }
     os << fields_[i];
-  }
-  if (unique_) {
-    os << " (unique)";
   }
 }

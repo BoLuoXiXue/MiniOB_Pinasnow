@@ -71,7 +71,6 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         TABLE
         TABLES
         INDEX
-  UNIQUE
         CALC
         SELECT
         DESC
@@ -176,7 +175,6 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <cstring>             storage_format
 %type <key_list>            primary_key
 %type <key_list>            attr_list
-%type <number>              opt_unique
 %type <relation_list>       rel_list
 %type <expression>          expression
 %type <expression>          aggregate_expression
@@ -307,26 +305,14 @@ desc_table_stmt:
     ;
 
 create_index_stmt:    /*create index 语句的语法解析树*/
-    CREATE opt_unique INDEX ID ON ID LBRACE attr_list RBRACE
+    CREATE INDEX ID ON ID LBRACE attr_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
-      create_index.index_name = $4;
-      create_index.relation_name = $6;
-      create_index.unique = ($2 != 0);
-      create_index.attribute_names.swap(*$8);
-      delete $8;
-    }
-    ;
-
-opt_unique:
-    /* empty */
-    {
-      $$ = 0;
-    }
-  | UNIQUE
-    {
-      $$ = 1;
+      create_index.index_name = $3;
+      create_index.relation_name = $5;
+      create_index.attribute_names.swap(*$7);
+      delete $7;
     }
     ;
 
