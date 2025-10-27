@@ -40,6 +40,7 @@ public:
       StorageEngine storage_engine);
 
   RC add_index(const IndexMeta &index);
+  RC delete_index(const char *index_name);//TODO: 删除索引元数据。
 
 public:
   int32_t             table_id() const { return table_id_; }

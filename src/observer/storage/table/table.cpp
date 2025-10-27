@@ -343,6 +343,16 @@ RC Table::create_index(Trx *trx,
   return engine_->create_index(trx, field_metas, index_name, unique);
 }
 
+RC Table::drop_index(Trx *trx, const char *index_name)
+{
+  if (engine_ == nullptr) {
+    LOG_ERROR("Table engine is null when dropping index on table %s", table_meta_.name());
+    return RC::INTERNAL;
+  }
+  return engine_->drop_index(trx, index_name);
+}
+
+
 RC Table::delete_record(const Record &record)
 {
   return engine_->delete_record(record);

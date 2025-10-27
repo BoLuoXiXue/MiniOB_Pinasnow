@@ -110,6 +110,9 @@ public:
       const char *index_name,
       bool unique);
 
+
+  RC drop_index(Trx *trx,const char *index_name);//已经匹配对应表，所以只需要考虑索引名
+
   RC get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode);
 
   RC get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode mode);

@@ -113,6 +113,24 @@ RC TableMeta::add_index(const IndexMeta &index)
   return RC::SUCCESS;
 }
 
+RC TableMeta::delete_index(const char *index_name){
+  if (common::is_blank(index_name)) {
+    LOG_ERROR("Index name cannot be empty");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 找到并通过迭代器移除第一个匹配的索引元信息
+  for (auto it = indexes_.begin(); it != indexes_.end(); ++it) {
+    if (0 == strcmp(it->name(), index_name)) {
+      indexes_.erase(it);
+      return RC::SUCCESS;
+    }
+  }
+
+  LOG_ERROR("Index %s not found", index_name);
+  return RC::NOTFOUND;
+}
+
 const char *TableMeta::name() const { return name_.c_str(); }
 
 const FieldMeta *TableMeta::trx_field() const { return &fields_[0]; }

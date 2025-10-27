@@ -276,6 +276,95 @@ RC HeapTableEngine::create_index(Trx *trx,
   return rc;
 }
 
+RC HeapTableEngine::drop_index(Trx *trx, const char *index_name)
+{
+  // 安全删除索引的实现：先在 meta 副本上移除并持久化，再 swap 到内存，最后释放内存对象并删除磁盘文件。
+
+  if (common::is_blank(index_name)) {
+    LOG_ERROR("Index name cannot be empty");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 1) 确保索引在元数据中存在
+  const IndexMeta *im = table_meta_->index(index_name);
+  if (im == nullptr) {
+    LOG_WARN("Index (%s) on table (%s) does not exist.", index_name, table_meta_->name());
+    return RC::NOTFOUND;
+  }
+
+  // 2) 在 TableMeta 副本上删除索引并持久化到临时文件
+  TableMeta new_table_meta(*table_meta_);
+  RC rc = new_table_meta.delete_index(index_name);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to remove index meta in copy. table=%s, index=%s, rc=%d:%s",
+              table_meta_->name(), index_name, rc, strrc(rc));
+    return rc;
+  }
+
+  string tmp_file = table_meta_file(db_->path().c_str(), table_meta_->name()) + ".tmp";
+  fstream fs;
+  fs.open(tmp_file, ios_base::out | ios_base::binary | ios_base::trunc);
+  if (!fs.is_open()) {
+    LOG_ERROR("Failed to open tmp meta file for write: %s, errmsg=%s", tmp_file.c_str(), strerror(errno));
+    return RC::IOERR_OPEN;
+  }
+  if (new_table_meta.serialize(fs) < 0) {
+    LOG_ERROR("Failed to dump new table meta to file: %s. sys err=%d:%s", tmp_file.c_str(), errno, strerror(errno));
+    fs.close();
+    // cleanup tmp
+    std::error_code ec_rm;
+    std::filesystem::remove(std::filesystem::path(tmp_file), ec_rm);
+    return RC::IOERR_WRITE;
+  }
+  fs.close();
+
+  string meta_file = table_meta_file(db_->path().c_str(), table_meta_->name());
+  if (rename(tmp_file.c_str(), meta_file.c_str()) != 0) {
+    LOG_ERROR("Failed to rename tmp meta file (%s) to meta file (%s) while dropping index (%s) on table (%s). system error=%d:%s",
+              tmp_file.c_str(), meta_file.c_str(), index_name, table_meta_->name(), errno, strerror(errno));
+    // attempt to remove tmp
+    std::error_code ec_rm;
+    std::filesystem::remove(std::filesystem::path(tmp_file), ec_rm);
+    return RC::IOERR_WRITE;
+  }
+
+  // 3) swap 新 meta 到内存
+  table_meta_->swap(new_table_meta);
+
+  // 4) 释放内存中的 Index*（如果存在），并从 indexes_ 中移除
+  Index *to_delete = nullptr;
+  for (auto it = indexes_.begin(); it != indexes_.end(); ++it) {
+    Index *idx = *it;
+    if (0 == strcmp(idx->index_meta().name(), index_name)) {
+      to_delete = idx;
+      indexes_.erase(it);
+      break;
+    }
+  }
+  if (to_delete != nullptr) {
+    delete to_delete;
+  } else {
+    LOG_WARN("Index %s not opened in memory for table %s (may only exist in meta)", index_name, table_meta_->name());
+  }
+
+  // 5) 删除磁盘文件（若不存在则警告）
+  string index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
+  if (std::filesystem::exists(index_file)) {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(index_file), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove index file %s, error: %s", index_file.c_str(), ec.message().c_str());
+      return RC::FILE_REMOVE;
+    }
+    LOG_INFO("Index file removed: %s", index_file.c_str());
+  } else {
+    LOG_WARN("Index file %s does not exist on disk when dropping index %s on table %s", index_file.c_str(), index_name, table_meta_->name());
+  }
+
+  LOG_INFO("Successfully dropped index (%s) on the table (%s)", index_name, table_meta_->name());
+  return RC::SUCCESS;
+}
+
 RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
 {
   RC rc = RC::SUCCESS;
