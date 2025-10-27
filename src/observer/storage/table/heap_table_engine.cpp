@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/db/db.h"
 // 在 heap_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
 #include <filesystem>
+#include <system_error>
 
 
 HeapTableEngine::~HeapTableEngine()
@@ -65,6 +66,14 @@ RC HeapTableEngine::insert_record(Record &record)
 
 RC HeapTableEngine::insert_chunk(const Chunk& chunk)
 {
+  for (Index *index : indexes_) {
+    if (index->index_meta().unique()) {
+      LOG_WARN("bulk load is not supported when unique indexes exist. table=%s, index=%s",
+          table_meta_->name(), index->index_meta().name());
+      return RC::UNSUPPORTED;
+    }
+  }
+
   RC rc = RC::SUCCESS;
   rc    = record_handler_->insert_chunk(chunk, table_meta_->record_size());
   if (rc != RC::SUCCESS) {
@@ -124,7 +133,10 @@ RC HeapTableEngine::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadW
   return rc;
 }
 
-RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name)
+RC HeapTableEngine::create_index(Trx *trx,
+    const std::vector<const FieldMeta *> &field_metas,
+    const char *index_name,
+    bool unique)
 {
   if (common::is_blank(index_name) || field_metas.empty()) {
     LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or field list is empty", table_meta_->name());
@@ -144,7 +156,7 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
 
   IndexMeta new_index_meta;
 
-  RC rc = new_index_meta.init(index_name, field_metas);
+  RC rc = new_index_meta.init(index_name, field_metas, unique);
   if (rc != RC::SUCCESS) {
     LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s", table_meta_->name(), index_name);
     return rc;
@@ -165,9 +177,19 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
   BplusTreeIndex *index      = new BplusTreeIndex();
   string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
 
+  auto cleanup_new_index = [&]() {
+    if (index != nullptr) {
+      index->close();
+      delete index;
+      index = nullptr;
+    }
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(index_file), ec);
+  };
+
   rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
   if (rc != RC::SUCCESS) {
-    delete index;
+    cleanup_new_index();
     LOG_ERROR("Failed to create bplus tree index. table=%s, index=%s, fields=%s, file=%s, rc=%d:%s",
         table_meta_->name(), index_name, join_field_names().c_str(), index_file.c_str(), rc, strrc(rc));
     return rc;
@@ -177,8 +199,9 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
   RecordScanner *scanner = nullptr;
   rc = get_record_scanner(scanner, trx, ReadWriteMode::READ_ONLY);
   if (rc != RC::SUCCESS) {
-      LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s",
-        table_meta_->name(), index_name, strrc(rc));
+  LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s",
+    table_meta_->name(), index_name, strrc(rc));
+    cleanup_new_index();
     return rc;
   }
 
@@ -188,27 +211,31 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to insert record into index while creating index. table=%s, index=%s, rc=%s",
                table_meta_->name(), index_name, strrc(rc));
+      scanner->close_scan();
+      delete scanner;
+      cleanup_new_index();
       return rc;
     }
   }
   if (RC::RECORD_EOF == rc) {
     rc = RC::SUCCESS;
-  } else {
-    LOG_WARN("failed to insert record into index while creating index. table=%s, index=%s, rc=%s",
-             table_meta_->name(), index_name, strrc(rc));
-    return rc;
   }
   scanner->close_scan();
   delete scanner;
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to insert record into index while creating index. table=%s, index=%s, rc=%s",
+             table_meta_->name(), index_name, strrc(rc));
+    cleanup_new_index();
+    return rc;
+  }
   LOG_INFO("inserted all records into new index. table=%s, index=%s", table_meta_->name(), index_name);
-
-  indexes_.push_back(index);
 
   /// 接下来将这个索引放到表的元数据中
   TableMeta new_table_meta(*table_meta_);
   rc = new_table_meta.add_index(new_index_meta);
   if (rc != RC::SUCCESS) {
-  LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
+    LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
+    cleanup_new_index();
     return rc;
   }
 
@@ -220,10 +247,12 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
   fs.open(tmp_file, ios_base::out | ios_base::binary | ios_base::trunc);
   if (!fs.is_open()) {
     LOG_ERROR("Failed to open file for write. file name=%s, errmsg=%s", tmp_file.c_str(), strerror(errno));
+    cleanup_new_index();
     return RC::IOERR_OPEN;  // 创建索引中途出错，要做还原操作
   }
   if (new_table_meta.serialize(fs) < 0) {
     LOG_ERROR("Failed to dump new table meta to file: %s. sys err=%d:%s", tmp_file.c_str(), errno, strerror(errno));
+    cleanup_new_index();
     return RC::IOERR_WRITE;
   }
   fs.close();
@@ -236,16 +265,12 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
     LOG_ERROR("Failed to rename tmp meta file (%s) to normal meta file (%s) while creating index (%s) on table (%s). "
               "system error=%d:%s",
               tmp_file.c_str(), meta_file.c_str(), index_name, table_meta_->name(), errno, strerror(errno));
+    cleanup_new_index();
     return RC::IOERR_WRITE;
   }
 
-
-  rc = table_meta_->add_index(new_index_meta);
-  if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to add index (%s) into table meta after persisting. table=%s, rc=%s",
-        index_name, table_meta_->name(), strrc(rc));
-    return rc;
-  }
+  table_meta_->swap(new_table_meta);
+  indexes_.push_back(index);
 
   LOG_INFO("Successfully added a new index (%s) on the table (%s)", index_name, table_meta_->name());
   return rc;

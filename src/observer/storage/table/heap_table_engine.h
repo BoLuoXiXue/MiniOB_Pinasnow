@@ -40,7 +40,10 @@ public:
   RC update_record_inplace(const Record &record) override;
   RC get_record(const RID &rid, Record &record) override;
 
-  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name) override;
+  RC create_index(Trx *trx,
+      const std::vector<const FieldMeta *> &field_metas,
+      const char *index_name,
+      bool unique) override;
   RC get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode) override;
   RC get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode mode) override;
   RC visit_record(const RID &rid, function<bool(Record &)> visitor) override;
