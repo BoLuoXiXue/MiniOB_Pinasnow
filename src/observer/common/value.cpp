@@ -213,6 +213,12 @@ void Value::set_empty_string(int len)
   
 }
 
+void Value::set_null()
+{
+  reset();
+  attr_type_ = AttrType::NULLS;
+}
+
 void Value::set_value(const Value &value)
 {
   switch (value.attr_type_) {
@@ -230,6 +236,9 @@ void Value::set_value(const Value &value)
     } break;
     case AttrType::DATES: {
       set_date(value.get_int());
+    } break;
+    case AttrType::NULLS: {
+      set_null();
     } break;
     default: {
       ASSERT(false, "got an invalid value type");
@@ -270,6 +279,7 @@ string Value::to_string() const
   return res;
 }
 
+// 由于 where 条件在生成 predicate_logical_operator 时已经进行了类型转换，所以这里的比较不出错的话是两个相同类型的值的比较
 int Value::compare(const Value &other) const { return DataType::type_instance(this->attr_type_)->compare(*this, other); }
 
 int Value::get_int() const

@@ -108,6 +108,7 @@ RC HeapTableEngine::delete_record(const Record &record)
 
 RC HeapTableEngine::get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode)
 {
+  // 注意，传入的 condition_filter 为 nullptr，当前的条件过滤在物理算子层通过表达式计算完成，并非在存储层完成
   scanner = new HeapRecordScanner(table_, *data_buffer_pool_, trx, db_->log_handler(), mode, nullptr);
   RC rc = scanner->open_scan();
   if (rc != RC::SUCCESS) {

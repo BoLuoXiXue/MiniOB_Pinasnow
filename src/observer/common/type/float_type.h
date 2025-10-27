@@ -25,6 +25,9 @@ public:
   int compare(const Value &left, const Value &right) const override;
   int compare(const Column &left, const Column &right, int left_idx, int right_idx) const override;
 
+  RC cast_to(const Value &val, AttrType type, Value &result) const override;
+  int cast_cost(AttrType type) override;
+
   RC add(const Value &left, const Value &right, Value &result) const override;
   RC subtract(const Value &left, const Value &right, Value &result) const override;
   RC multiply(const Value &left, const Value &right, Value &result) const override;

@@ -30,7 +30,13 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
-    case AttrType::DATES: return DateType().set_value_from_str(result, string(val.value_.pointer_value_));
+    case AttrType::DATES: {
+      return DateType().set_value_from_str(result, string(val.value_.pointer_value_));
+    }
+    case AttrType::NULLS:{
+      result.set_null();
+      break;
+    }
     default: return RC::UNIMPLEMENTED;
   }
   return RC::SUCCESS;
@@ -41,7 +47,11 @@ int CharType::cast_cost(AttrType type)
   if (type == AttrType::CHARS) {
     return 0;
   }
-  if (type == AttrType::DATES) {
+  // 增加 DATES 和 NULLS 两种类型的转换成本
+  else if (type == AttrType::DATES) {
+    return 1;
+  }
+  else if (type == AttrType::NULLS) {
     return 1;
   }
   return INT32_MAX;

@@ -51,6 +51,19 @@ RC IntegerType::cast_to(const Value &val, AttrType type, Value &result) const
   }
 }
 
+int IntegerType::cast_cost(const AttrType type)
+{
+  if (type == AttrType::INTS) {
+    return 0;
+  } else if (type == AttrType::FLOATS) {
+    return 1;
+  }
+  else if (type == AttrType::NULLS) {
+    return 1;
+  }
+  return INT32_MAX;
+}
+
 RC IntegerType::add(const Value &left, const Value &right, Value &result) const
 {
   result.set_int(left.get_int() + right.get_int());

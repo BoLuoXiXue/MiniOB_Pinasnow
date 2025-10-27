@@ -142,7 +142,20 @@ ComparisonExpr::~ComparisonExpr() {}
 RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &result) const
 {
   RC  rc         = RC::SUCCESS;
+
+  // NULL 与任何值比较，结果均为 false
+  if (left.is_null() || right.is_null()) {
+    result = false;
+    return rc;
+  }
+
   int cmp_result = left.compare(right);
+
+  // 如果 compare 返回 INT32_MAX，表示无法比较，若代码没有错误不可能出现这种情况，所以直接 assert
+  if (cmp_result == INT32_MAX) {
+    ASSERT(false, "failed to compare values");
+  }
+
   result         = false;
   switch (comp_) {
     case EQUAL_TO: {
@@ -322,10 +335,10 @@ RC ConjunctionExpr::get_value(const Tuple &tuple, Value &value) const
 ////////////////////////////////////////////////////////////////////////////////
 
 ArithmeticExpr::ArithmeticExpr(ArithmeticExpr::Type type, Expression *left, Expression *right)
-    : arithmetic_type_(type), left_(left), right_(right)
+    : arithmetic_type_(type), result_type_(AttrType::UNDEFINED), left_(left), right_(right)
 {}
 ArithmeticExpr::ArithmeticExpr(ArithmeticExpr::Type type, unique_ptr<Expression> left, unique_ptr<Expression> right)
-    : arithmetic_type_(type), left_(std::move(left)), right_(std::move(right))
+    : arithmetic_type_(type), result_type_(AttrType::UNDEFINED), left_(std::move(left)), right_(std::move(right))
 {}
 
 bool ArithmeticExpr::equal(const Expression &other) const
@@ -340,25 +353,42 @@ bool ArithmeticExpr::equal(const Expression &other) const
   return arithmetic_type_ == other_arith_expr.arithmetic_type() && left_->equal(*other_arith_expr.left_) &&
          right_->equal(*other_arith_expr.right_);
 }
+
+// value_type 函数用于返回或静态推断表达式的结果类型，同时存储到 result_type_ 成员变量中。
 AttrType ArithmeticExpr::value_type() const
 {
+  // 处理 NULL 类型参与的算术运算，结果仍为 NULL 类型，该判断优先级最高，在下一个判断之前，这样才能确保 NULL 类型的传播
+  if (left_->value_type() == AttrType::NULLS || right_->value_type() == AttrType::NULLS) {
+    const_cast<AttrType &>(result_type_) = AttrType::NULLS;
+  }
+
+  if(result_type_ != AttrType::UNDEFINED){
+    return result_type_;
+  }
+  
+  AttrType result_type = AttrType::UNDEFINED;
   if (!right_) {
-    return left_->value_type();
+    result_type = left_->value_type();
   }
 
   if ((left_->value_type() == AttrType::INTS) &&
    (right_->value_type() == AttrType::INTS) &&
       arithmetic_type_ != Type::DIV) {
-    return AttrType::INTS;
+    result_type = AttrType::INTS;
   }
 
-  return AttrType::FLOATS;
+  // 其他情况一律返回浮点型，包括除法，以及有浮点、字符串、日期类型参与的运算
+  result_type = AttrType::FLOATS;
+
+  // const 函数修改成员变量，去掉 const 属性
+  return const_cast<AttrType &>(result_type_) = result_type;
 }
 
 RC ArithmeticExpr::calc_value(const Value &left_value, const Value &right_value, Value &value) const
 {
   RC rc = RC::SUCCESS;
 
+  // 通过增加 result_type_ 成员变量，并在 calc_value 中根据计算结果的类型设置该成员变量，配合 value_type 函数，使得 target_type 在左右表达式有一个表达式结果为 NULL 类型时就会被设置成 NULL 类型，进而把运算引向 NULL 类型中，最终实现 NULL 类型在计算中的传播
   const AttrType target_type = value_type();
   value.set_type(target_type);
 
@@ -388,6 +418,15 @@ RC ArithmeticExpr::calc_value(const Value &left_value, const Value &right_value,
       LOG_WARN("unsupported arithmetic type. %d", arithmetic_type_);
     } break;
   }
+
+  if(rc == RC::SUCCESS){
+    // 处理 NULL 传播
+    if(value.is_null()){
+      // 若结果为 NULL，则将 result_type_ 设置为 NULLS
+      const_cast<AttrType &>(result_type_) = AttrType::NULLS;
+    }
+  }
+
   return rc;
 }
 

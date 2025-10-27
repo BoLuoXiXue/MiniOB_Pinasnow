@@ -59,6 +59,7 @@ public:
 
   void reset();
 
+  // 注意这些算数运算具体调用哪个类型的实现，是根据 result 的 attr_type_ 决定的，而 result 的类型由算术表达式的 value_type 函数执行结果决定
   static RC add(const Value &left, const Value &right, Value &result)
   {
     return DataType::type_instance(result.attr_type())->add(left, right, result);
@@ -98,7 +99,6 @@ public:
   void set_data(char *data, int length);
   void set_data(const char *data, int length) { this->set_data(const_cast<char *>(data), length); }
   void set_value(const Value &value);
-  void set_boolean(bool val);
 
   string to_string() const;
 
@@ -112,20 +112,27 @@ public:
 public:
   /**
    * 获取对应的值
-   * 如果当前的类型与期望获取的类型不符，就会执行转换操作
+   * 如果当前的类型与期望获取的类型不符，就会执行转换操作，通常在算术运算前会用到这些函数，类型不匹配自动转换
+   * null 类型的增加不需要修改这些函数，若算术运算涉及 Null ，只需要将算术表达式的 value_type 设置为 NULLS ，这样这些运算都会在 null_type 中处理
    */
   int      get_int() const;
   float    get_float() const;
   string   get_string() const;
   string_t get_string_t() const;
   bool     get_boolean() const;
+  // 通过类型来判断是否是 NULL 值，不需要 bool 值
+  bool     is_null() const{
+    return attr_type_ == AttrType::NULLS;
+  };
 
 public:
   void set_int(int val);
   void set_float(float val);
+  void set_boolean(bool val);
   void set_string(const char *s, int len = 0);
   void set_date(int year, int month, int day);
   void set_date(int val);
+  void set_null();
   void set_empty_string(int len);
   void set_string_from_other(const Value &other);
 
