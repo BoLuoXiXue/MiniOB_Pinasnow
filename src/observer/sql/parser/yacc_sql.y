@@ -451,6 +451,15 @@ value:
       $$ = new Value((float)$1);
       @$ = @1;
     }
+    // 新增处理负数的情况
+    | '-' NUMBER {
+      $$ = new Value(-(int)$2);
+      @$ = @$; // @$ 自动覆盖整个规则范围，自动合并 @1（负号）和 @2（数字）的位置信息
+    }
+    | '-' FLOAT {
+      $$ = new Value(-(float)$2);
+      @$ = @$;
+    }
     |SSS {
       // common::substr 分配内存提取下标1到length-2的子串，去掉引号
       char *tmp = common::substr($1,1,strlen($1)-2);
@@ -562,6 +571,7 @@ expression:
       $$->set_name(token_name(sql_string, &@$));
     }
     // %prec（Precedence）指定此处 '-' 的优先级为 UMINUS，覆盖原有优先级
+    // 需要注意的是一元负号的情况只会匹配到 '-' expression，而不会匹配到 value，如 -1,会被解析成算术表达式，而不是 valueexpr
     | '-' expression %prec UMINUS {
       $$ = create_arithmetic_expression(ArithmeticExpr::Type::NEGATIVE, $2, nullptr, sql_string, &@$);
     }

@@ -18,6 +18,7 @@ See the Mulan PSL v2 for more details. */
 
 using namespace std;
 
+// 先根据表达式类型从基类转换到相应派生类，再遍历表达式的子表达式，并对每个子表达式调用回调函数
 RC ExpressionIterator::iterate_child_expr(Expression &expr, function<RC(unique_ptr<Expression> &)> callback)
 {
   RC rc = RC::SUCCESS;
@@ -50,11 +51,13 @@ RC ExpressionIterator::iterate_child_expr(Expression &expr, function<RC(unique_p
     } break;
 
     case ExprType::ARITHMETIC: {
-
       auto &arithmetic_expr = static_cast<ArithmeticExpr &>(expr);
       rc = callback(arithmetic_expr.left());
       if (OB_SUCC(rc)) {
-        rc = callback(arithmetic_expr.right());
+        // 增加右子表达式非空判断，防止空指针异常
+        if(arithmetic_expr.right() != nullptr) {
+          rc = callback(arithmetic_expr.right());
+        }
       }
     } break;
 

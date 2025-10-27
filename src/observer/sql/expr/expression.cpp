@@ -358,7 +358,7 @@ bool ArithmeticExpr::equal(const Expression &other) const
 AttrType ArithmeticExpr::value_type() const
 {
   // 处理 NULL 类型参与的算术运算，结果仍为 NULL 类型，该判断优先级最高，在下一个判断之前，这样才能确保 NULL 类型的传播
-  if (left_->value_type() == AttrType::NULLS || right_->value_type() == AttrType::NULLS) {
+  if (left_->value_type() == AttrType::NULLS || (right_ && right_->value_type() == AttrType::NULLS)) {
     const_cast<AttrType &>(result_type_) = AttrType::NULLS;
   }
 
@@ -366,11 +366,11 @@ AttrType ArithmeticExpr::value_type() const
     return result_type_;
   }
   
-  AttrType result_type = AttrType::UNDEFINED;
   if (!right_) {
-    result_type = left_->value_type();
+    return const_cast<AttrType &>(result_type_) = left_->value_type();
   }
 
+  AttrType result_type = AttrType::UNDEFINED;
   if ((left_->value_type() == AttrType::INTS) &&
    (right_->value_type() == AttrType::INTS) &&
       arithmetic_type_ != Type::DIV) {
@@ -510,6 +510,12 @@ RC ArithmeticExpr::get_value(const Tuple &tuple, Value &value) const
     LOG_WARN("failed to get value of left expression. rc=%s", strrc(rc));
     return rc;
   }
+  
+  // 注意：单目运算符没有 right_，例如负号运算，此时 right_value 保持默认值，不能调用 right_->get_value 引发空指针异常
+  if(!right_){
+    return calc_value(left_value, Value(), value);
+  }
+
   rc = right_->get_value(tuple, right_value);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to get value of right expression. rc=%s", strrc(rc));

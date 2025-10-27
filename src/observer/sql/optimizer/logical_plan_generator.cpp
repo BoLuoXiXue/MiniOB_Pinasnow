@@ -84,12 +84,14 @@ RC LogicalPlanGenerator::create_plan(CalcStmt *calc_stmt, unique_ptr<LogicalOper
 
 RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
+  // 指向当前构建的最顶层算子，用于连接新的算子
   unique_ptr<LogicalOperator> *last_oper = nullptr;
 
   unique_ptr<LogicalOperator> table_oper(nullptr);
   last_oper = &table_oper;
 
   // 恢复对 create_plan(FilterStmt*...) 的调用
+  // 构建谓词逻辑算子
   unique_ptr<LogicalOperator> predicate_oper;
   RC rc = RC::SUCCESS;
   if (select_stmt->filter_stmt() != nullptr) {
@@ -100,13 +102,16 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
       }
   }
 
+  // 构建表扫描和连接逻辑算子
   const vector<Table *> &tables = select_stmt->tables();
   for (Table *table : tables) {
-
+    // 为每个表创建 TableGetLogicalOperator
     unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_ONLY));
     if (table_oper == nullptr) {
+      // 第一个表，直接赋值
       table_oper = std::move(table_get_oper);
     } else {
+      // 后续表，创建 JoinLogicalOperator 将新创建的 TableGetLogicalOperator 连接进来
       JoinLogicalOperator *join_oper = new JoinLogicalOperator;
       join_oper->add_child(std::move(table_oper));
       join_oper->add_child(std::move(table_get_oper));
@@ -114,7 +119,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     }
   }
 
-
+  // 将谓词算子放在表扫描/连接算子之上
   if (predicate_oper) {
     if (*last_oper) {
       predicate_oper->add_child(std::move(*last_oper));
@@ -123,6 +128,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     last_oper = &predicate_oper;
   }
 
+  // 构建分组逻辑算子
   unique_ptr<LogicalOperator> group_by_oper;
   rc = create_group_by_plan(select_stmt, group_by_oper);
   if (OB_FAIL(rc)) {
@@ -130,6 +136,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     return rc;
   }
 
+  // 将分组算子放在谓词算子之上
   if (group_by_oper) {
     if (*last_oper) {
       group_by_oper->add_child(std::move(*last_oper));
@@ -138,6 +145,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     last_oper = &group_by_oper;
   }
 
+  // 构建投影逻辑算子
   unique_ptr<LogicalOperator> project_oper = make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
   if (*last_oper) {
     project_oper->add_child(std::move(*last_oper));
@@ -302,22 +310,33 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
   vector<unique_ptr<Expression>> &group_by_expressions = select_stmt->group_by();
   vector<Expression *> aggregate_expressions;
   vector<unique_ptr<Expression>> &query_expressions = select_stmt->query_expressions();
+
+  // 聚合相关的查询表达式（query_expressions） pos 机制如下：
+  // 1. 和 GROUP BY 中的表达式匹配，则 pos 为其在 GROUP BY 列表中的序号
+  // 2. 属于聚合函数表达式，pos 为 group_by 数量 + 当前聚合序号
+
+  // 聚合表达式收集器
   function<RC(unique_ptr<Expression>&)> collector = [&](unique_ptr<Expression> &expr) -> RC {
     RC rc = RC::SUCCESS;
     if (expr->type() == ExprType::AGGREGATION) {
+      // 为聚合表达式设置位置索引：group_by列表的表达式数量 + 当前聚合序号
       expr->set_pos(aggregate_expressions.size() + group_by_expressions.size());
       aggregate_expressions.push_back(expr.get());
     }
+    // 递归遍历子表达式
     rc = ExpressionIterator::iterate_child_expr(*expr, collector);
     return rc;
   };
 
+  // GROUP BY 表达式绑定器，绑定查询表达式中的字段（非聚合表达式）到 GROUP BY 表达式，即确定该字段在 GROUP BY 表达式列表的位置索引
   function<RC(unique_ptr<Expression>&)> bind_group_by_expr = [&](unique_ptr<Expression> &expr) -> RC {
     RC rc = RC::SUCCESS;
     for (size_t i = 0; i < group_by_expressions.size(); i++) {
       auto &group_by = group_by_expressions[i];
+      // 如果遇到聚合表达式，停止绑定
       if (expr->type() == ExprType::AGGREGATION) {
         break;
+        // 将查询表达式中的字段与 GROUP BY 表达式匹配，如果匹配成功，设置位置索引为 GROUP BY 表达式列表中的序号
       } else if (expr->equal(*group_by)) {
         expr->set_pos(i);
         continue;
@@ -328,26 +347,31 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
     return rc;
   };
 
+  // 未绑定列检测器，检查是否有未绑定的列
  bool found_unbound_column = false;
   function<RC(unique_ptr<Expression>&)> find_unbound_column = [&](unique_ptr<Expression> &expr) -> RC {
     RC rc = RC::SUCCESS;
     if (expr->type() == ExprType::AGGREGATION) {
       // do nothing
+      // pos != -1 表示已经绑定到 GROUP BY 的列上（在 ）
     } else if (expr->pos() != -1) {
       // do nothing
+      // pos 为 -1,意味着没有绑定，那么该查询字段既不在 GROUP BY 中，也不是聚合函数，不符合 SQL 语法
     } else if (expr->type() == ExprType::FIELD) {
       found_unbound_column = true;
     }else {
+      // 递归遍历子表达式
       rc = ExpressionIterator::iterate_child_expr(*expr, find_unbound_column);
     }
     return rc;
   };
-  
 
+  // 绑定 GROUP BY 表达式
   for (unique_ptr<Expression> &expression : query_expressions) {
     bind_group_by_expr(expression);
   }
 
+  // 检测未绑定的列
   for (unique_ptr<Expression> &expression : query_expressions) {
     find_unbound_column(expression);
   }

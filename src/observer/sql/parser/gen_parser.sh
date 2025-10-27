@@ -1,6 +1,8 @@
 #!/bin/sh
 flex --outfile=lex_sql.cpp --header-file=lex_sql.h lex_sql.l 
 bison --defines=yacc_sql.hpp --output=yacc_sql.cpp yacc_sql.y
+# 下面的命令可以生成解析冲突的反例警告
+# bison --defines=yacc_sql.hpp --output=yacc_sql.cpp yacc_sql.y -Wcounterexamples
 # `which bison` -d --output=yacc_sql.cpp yacc_sql.y
 
 # 这里保存一些 yacc_sql.y 中被修改掉的原代码，以备不时之需
