@@ -19,9 +19,6 @@ See the Mulan PSL v2 for more details. */
 #include "common/global_context.h"
 #include "sql/parser/parse_defs.h"
 #include "storage/buffer/disk_buffer_pool.h"
-#include <algorithm>
-#include <limits>
-#include <vector>
 
 using namespace common;
 
@@ -92,106 +89,6 @@ void normalize_header(IndexFileHeader &header, std::vector<AttrType> &types, std
   header.attr_length = attr_length;
   header.key_length  = attr_length + sizeof(RID);
   header.attr_type   = types.front();
-}
-
-enum class BoundValue
-{
-  LOWER,
-  UPPER
-};
-
-void fill_column_with_bound(char *dest, int len, AttrType type, BoundValue bound)
-{
-  const unsigned char low_byte  = 0x00;
-  const unsigned char high_byte = 0xFF;
-
-  switch (type) {
-    case AttrType::INTS:
-    case AttrType::DATES: {
-      const int32_t value = (bound == BoundValue::LOWER) ? std::numeric_limits<int32_t>::min()
-                                                         : std::numeric_limits<int32_t>::max();
-      const int copy_len  = std::min<int>(len, sizeof(value));
-      memcpy(dest, &value, copy_len);
-      if (len > copy_len) {
-        memset(dest + copy_len, (bound == BoundValue::LOWER) ? low_byte : high_byte, len - copy_len);
-      }
-      break;
-    }
-    case AttrType::FLOATS: {
-      const float value = (bound == BoundValue::LOWER) ? std::numeric_limits<float>::lowest()
-                                                      : std::numeric_limits<float>::max();
-      const int   copy_len = std::min<int>(len, sizeof(value));
-      memcpy(dest, &value, copy_len);
-      if (len > copy_len) {
-        memset(dest + copy_len, (bound == BoundValue::LOWER) ? low_byte : high_byte, len - copy_len);
-      }
-      break;
-    }
-    case AttrType::BOOLEANS: {
-      memset(dest, (bound == BoundValue::LOWER) ? low_byte : static_cast<unsigned char>(0x01), len);
-      if (bound == BoundValue::UPPER && len > 1) {
-        memset(dest + 1, high_byte, len - 1);
-      }
-      break;
-    }
-  case AttrType::CHARS:
-  case AttrType::TEXTS:
-    default: {
-      memset(dest, (bound == BoundValue::LOWER) ? low_byte : high_byte, len);
-      break;
-    }
-  }
-}
-
-void fill_partial_column(char *column_start, int provided_bytes, int column_length, AttrType type, BoundValue bound)
-{
-  const int remaining = column_length - provided_bytes;
-  if (remaining <= 0) {
-    return;
-  }
-
-  if (type == AttrType::CHARS || type == AttrType::TEXTS) {
-    memset(column_start + provided_bytes, (bound == BoundValue::LOWER) ? 0x00 : 0xFF, remaining);
-    return;
-  }
-
-  std::vector<char> tmp(column_length, 0);
-  fill_column_with_bound(tmp.data(), column_length, type, bound);
-  memcpy(column_start + provided_bytes, tmp.data() + provided_bytes, remaining);
-}
-
-void build_composite_boundary_key(const IndexFileHeader &header,
-    const char *user_key,
-    int user_key_len,
-    BoundValue bound,
-    std::vector<char> &out_key)
-{
-  const int attr_length = header.attr_length;
-  out_key.assign(attr_length, 0);
-
-  const int copy_len = std::min<int>(user_key_len, attr_length);
-  if (user_key != nullptr && copy_len > 0) {
-    memcpy(out_key.data(), user_key, copy_len);
-  }
-
-  const int column_count = header.column_count;
-  for (int i = 0; i < column_count; ++i) {
-    const int column_offset = header.column_offsets[i];
-    const int column_length = header.column_lengths[i];
-
-    const int provided = std::clamp(copy_len - column_offset, 0, column_length);
-    char       *column_base = out_key.data() + column_offset;
-
-    if (provided >= column_length) {
-      continue;
-    }
-
-    if (provided <= 0) {
-      fill_column_with_bound(column_base, column_length, header.column_types[i], bound);
-    } else {
-      fill_partial_column(column_base, provided, column_length, header.column_types[i], bound);
-    }
-  }
 }
 
 }  // namespace
@@ -2099,7 +1996,6 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
   } else {
 
     char *fixed_left_key = const_cast<char *>(left_user_key);
-    int   effective_left_len = left_len;
     if (tree_handler_.file_header_.attr_type == AttrType::CHARS) {
       bool should_inclusive_after_fix = false;
       rc = fix_user_key(left_user_key, left_len, true /*greater*/, &fixed_left_key, &should_inclusive_after_fix);
@@ -2111,21 +2007,13 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
       if (should_inclusive_after_fix) {
         left_inclusive = true;
       }
-
-      if (fixed_left_key != left_user_key) {
-        effective_left_len = tree_handler_.file_header_.attr_length;
-      }
     }
-
-    std::vector<char> normalized_left_key;
-    build_composite_boundary_key(
-        tree_handler_.file_header_, fixed_left_key, effective_left_len, BoundValue::LOWER, normalized_left_key);
 
     MemPoolItem::item_unique_ptr left_pkey;
     if (left_inclusive) {
-      left_pkey = tree_handler_.make_key(normalized_left_key.data(), *RID::min());
+      left_pkey = tree_handler_.make_key(fixed_left_key, *RID::min());
     } else {
-      left_pkey = tree_handler_.make_key(normalized_left_key.data(), *RID::max());
+      left_pkey = tree_handler_.make_key(fixed_left_key, *RID::max());
     }
 
     const char *left_key = (const char *)left_pkey.get();
@@ -2175,7 +2063,6 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
 
     char *fixed_right_key          = const_cast<char *>(right_user_key);
     bool  should_include_after_fix = false;
-    int   effective_right_len      = right_len;
     if (tree_handler_.file_header_.attr_type == AttrType::CHARS) {
       rc = fix_user_key(right_user_key, right_len, false /*want_greater*/, &fixed_right_key, &should_include_after_fix);
       if (OB_FAIL(rc)) {
@@ -2186,20 +2073,11 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
       if (should_include_after_fix) {
         right_inclusive = true;
       }
-
-      if (fixed_right_key != right_user_key) {
-        effective_right_len = tree_handler_.file_header_.attr_length;
-      }
     }
-
-    std::vector<char> normalized_right_key;
-    build_composite_boundary_key(
-        tree_handler_.file_header_, fixed_right_key, effective_right_len, BoundValue::UPPER, normalized_right_key);
-
     if (right_inclusive) {
-      right_key_ = tree_handler_.make_key(normalized_right_key.data(), *RID::max());
+      right_key_ = tree_handler_.make_key(fixed_right_key, *RID::max());
     } else {
-      right_key_ = tree_handler_.make_key(normalized_right_key.data(), *RID::min());
+      right_key_ = tree_handler_.make_key(fixed_right_key, *RID::min());
     }
 
     if (fixed_right_key != right_user_key) {
