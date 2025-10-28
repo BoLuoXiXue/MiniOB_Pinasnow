@@ -113,6 +113,11 @@ RC TableMeta::add_index(const IndexMeta &index)
   return RC::SUCCESS;
 }
 
+void TableMeta::set_name(const string &new_name)
+{
+  name_ = new_name;
+}
+
 const char *TableMeta::name() const { return name_.c_str(); }
 
 const FieldMeta *TableMeta::trx_field() const { return &fields_[0]; }
@@ -362,4 +367,93 @@ void TableMeta::desc(ostream &os) const
     os << endl;
   }
   os << ')' << endl;
+}
+
+void TableMeta::recalculate_offsets_and_size()
+{
+    int field_offset = 0;
+    for (auto &field : fields_) {
+        field.set_offset(field_offset);
+        field_offset += field.len();
+    }
+    record_size_ = field_offset;
+}
+
+RC TableMeta::add_column(const AttrInfoSqlNode &attr_info)
+{
+    if (field(attr_info.name.c_str()) != nullptr) {
+        LOG_WARN("Column with this name already exists", "column", attr_info.name.c_str());
+        return RC::SCHEMA_FIELD_EXIST;
+    }
+    
+    FieldMeta new_field;
+    // 新增列的 offset 暂时为0，后续通过 recalculate_offsets_and_size() 统一计算
+    new_field.init(attr_info.name.c_str(), attr_info.type, 0, attr_info.length, true, fields_.size() - sys_field_num());
+    fields_.push_back(new_field);
+    
+    recalculate_offsets_and_size();
+    return RC::SUCCESS;
+}
+
+RC TableMeta::drop_column(const string &column_name)
+{
+    // 检查列是否存在
+    if (field(column_name.c_str()) == nullptr) {
+        LOG_WARN("Column to drop not found", "column", column_name.c_str());
+        return RC::SCHEMA_FIELD_NOT_EXIST;
+    }
+
+    // 如果列上有索引，则一并删除索引元数据
+    const IndexMeta* index_on_col = find_index_by_field(column_name.c_str());
+    if (index_on_col != nullptr) {
+        string index_name_to_drop = index_on_col->name();
+        indexes_.erase(std::remove_if(indexes_.begin(), indexes_.end(),
+            [&](const IndexMeta& im) {
+                return im.name() == index_name_to_drop;
+            }), indexes_.end());
+    }
+
+    // 从字段列表中删除该列
+    fields_.erase(std::remove_if(fields_.begin(), fields_.end(),
+        [&](const FieldMeta& fm) {
+            return fm.name() == column_name && fm.visible(); // 只删除用户可见列
+        }), fields_.end());
+        
+    recalculate_offsets_and_size();
+    return RC::SUCCESS;
+}
+
+RC TableMeta::change_column(const string &old_name, const string &new_name, const AttrInfoSqlNode &attr_info)
+{
+    FieldMeta *field_to_change = nullptr;
+    for(auto& field : fields_) {
+        if (field.name() == old_name) {
+            field_to_change = &field;
+            break;
+        }
+    }
+
+    if (field_to_change == nullptr) {
+        LOG_WARN("Column to change not found", "column", old_name.c_str());
+        return RC::SCHEMA_FIELD_NOT_EXIST;
+    }
+
+    // 如果新列名已存在（且不是自己），则报错
+    const FieldMeta* existing_new_name = field(new_name.c_str());
+    if (existing_new_name != nullptr && existing_new_name != field_to_change) {
+        LOG_WARN("New column name already exists", "column", new_name.c_str());
+        return RC::SCHEMA_FIELD_EXIST;
+    }
+    
+    // 如果列上有索引，更新索引元数据中的字段名
+    IndexMeta* index_on_col = const_cast<IndexMeta*>(find_index_by_field(old_name.c_str()));
+    if (index_on_col != nullptr) {
+        index_on_col->set_field(new_name);
+    }
+
+    // 更新字段本身（题目简化，不涉及类型和长度修改，只改名字）
+    field_to_change->set_name(new_name);
+    
+    // 由于不改变类型和长度，不需要调用 recalculate_offsets_and_size
+    return RC::SUCCESS;
 }

@@ -36,6 +36,7 @@ public:
   IndexMeta() = default;
 
   RC init(const char *name, const FieldMeta &field);
+  void set_field(const string &new_field_name);
 
 public:
   const char *name() const;
