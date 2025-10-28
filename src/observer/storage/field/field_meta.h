@@ -35,6 +35,9 @@ public:
 
   RC init(const char *name, AttrType attr_type, int attr_offset, int attr_len, bool visible, int field_id);
 
+  void set_offset(int offset);
+  void set_name(const string &new_name);
+
 public:
   const char *name() const;
   AttrType    type() const;

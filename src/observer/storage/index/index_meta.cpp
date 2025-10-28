@@ -34,6 +34,8 @@ RC IndexMeta::init(const char *name, const FieldMeta &field)
   return RC::SUCCESS;
 }
 
+void IndexMeta::set_field(const string &new_field_name) { field_ = new_field_name; }
+
 void IndexMeta::to_json(Json::Value &json_value) const
 {
   json_value[FIELD_NAME]       = name_;

@@ -337,3 +337,70 @@ RC Table::drop_physical_files()
   
   return rc;
 }
+
+RC Table::rename(const string &new_name)
+{
+  string old_name_str = name();
+  string base_dir_str = db_->path(); // 创建一个 base_dir 的本地副本
+  const char* old_name = old_name_str.c_str();
+  const char* base_dir = base_dir_str.c_str();
+  
+  error_code ec;
+
+  // 1. 生成新旧文件名
+  string old_meta_file = table_meta_file(base_dir, old_name);
+  string new_meta_file = table_meta_file(base_dir, new_name.c_str());
+
+  string old_data_file = table_data_file(base_dir, old_name);
+  string new_data_file = table_data_file(base_dir, new_name.c_str());
+
+  // 2. 重命名数据文件 (.data)
+  std::filesystem::rename(old_data_file, new_data_file, ec);
+  if (ec) {
+    LOG_ERROR("Failed to rename table data file from %s to %s, error: %s",
+              old_data_file.c_str(), new_data_file.c_str(), ec.message().c_str());
+    return RC::IOERR_WRITE;
+  }
+  LOG_INFO("Table data file renamed to: %s", new_data_file.c_str());
+  
+  // 3. 重命名所有索引文件 (.index)
+  for (int i = 0; i < table_meta_.index_num(); ++i) {
+    const IndexMeta* index_meta = table_meta_.index(i);
+    string old_index_file = table_index_file(base_dir, old_name, index_meta->name());
+    string new_index_file = table_index_file(base_dir, new_name.c_str(), index_meta->name());
+    
+    std::filesystem::rename(old_index_file, new_index_file, ec);
+    if (ec) {
+      LOG_ERROR("Failed to rename index file from %s to %s, error: %s",
+                old_index_file.c_str(), new_index_file.c_str(), ec.message().c_str());
+      // 在此可以添加回滚逻辑，为简化，我们仅返回错误
+      return RC::IOERR_WRITE;
+    }
+    LOG_INFO("Index file renamed to: %s", new_index_file.c_str());
+  }
+
+  // 4. 更新内存中的 TableMeta 对象
+  table_meta_.set_name(new_name);
+
+  // 5. 将更新后的元数据写入新的元数据文件 (.table)
+  // 这一步在重命名meta文件之前完成，确保新文件内容正确
+  fstream fs;
+  fs.open(old_meta_file, ios_base::out | ios_base::binary | ios_base::trunc);
+  if (!fs.is_open()) {
+      LOG_ERROR("Failed to open meta file for write during rename: %s", old_meta_file.c_str());
+      return RC::IOERR_OPEN;
+  }
+  table_meta_.serialize(fs);
+  fs.close();
+
+  // 6. 最后重命名元数据文件 (.table)
+  std::filesystem::rename(old_meta_file, new_meta_file, ec);
+  if (ec) {
+      LOG_ERROR("Failed to rename table meta file from %s to %s, error: %s",
+                old_meta_file.c_str(), new_meta_file.c_str(), ec.message().c_str());
+      return RC::IOERR_WRITE;
+  }
+  LOG_INFO("Table meta file renamed to: %s", new_meta_file.c_str());
+
+  return RC::SUCCESS;
+}
