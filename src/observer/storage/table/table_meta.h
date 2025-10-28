@@ -39,8 +39,14 @@ public:
       span<const AttrInfoSqlNode> attributes, const vector<string> &primary_keys, StorageFormat storage_format,
       StorageEngine storage_engine);
 
+  
   RC add_index(const IndexMeta &index);
   RC delete_index(const char *index_name);//TODO: 删除索引元数据。
+  RC add_column(const AttrInfoSqlNode &attr_info);
+  RC drop_column(const string &column_name);
+  RC change_column(const string &old_name, const string &new_name, const AttrInfoSqlNode &attr_info);
+  void recalculate_offsets_and_size();
+  void set_name(const string &new_name);
 
 public:
   int32_t             table_id() const { return table_id_; }

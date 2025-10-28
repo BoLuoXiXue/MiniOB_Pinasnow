@@ -55,6 +55,7 @@ RC IndexMeta::init(const char *name, const FieldMeta &field, bool is_unique)
   std::vector<const FieldMeta *> metas = {&field};
   return init(name, metas, is_unique);
 }
+void IndexMeta::set_field(const string &new_field_name) { field_ = new_field_name; }
 
 void IndexMeta::to_json(Json::Value &json_value) const
 {

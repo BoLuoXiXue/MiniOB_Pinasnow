@@ -60,6 +60,10 @@ RC FieldMeta::init(const char *name, AttrType attr_type, int attr_offset, int at
   return RC::SUCCESS;
 }
 
+void FieldMeta::set_offset(int offset) { attr_offset_ = offset; }
+
+void FieldMeta::set_name(const string &new_name) { name_ = new_name; }
+
 const char *FieldMeta::name() const { return name_.c_str(); }
 
 AttrType FieldMeta::type() const { return attr_type_; }

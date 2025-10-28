@@ -71,6 +71,8 @@ public:
    */
   RC open(Db *db, const char *meta_file, const char *base_dir);
 
+  RC rename(const string &new_name);
+
   /**
    * @brief 删除与此表相关的所有物理文件（元数据、数据、索引等）
    */

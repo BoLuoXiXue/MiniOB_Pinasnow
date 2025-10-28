@@ -226,6 +226,11 @@ DiskBufferPool::~DiskBufferPool()
   LOG_INFO("disk buffer pool exit");
 }
 
+void DiskBufferPool::rename_file(const string& new_file_name)
+{
+    file_name_ = new_file_name;
+}
+
 RC DiskBufferPool::open_file(const char *file_name)
 {
   int fd = open(file_name, O_RDWR);
@@ -838,6 +843,33 @@ RC BufferPoolManager::create_file(const char *file_name)
   close(fd);
   LOG_INFO("Successfully create %s.", file_name);
   return RC::SUCCESS;
+}
+
+RC BufferPoolManager::rename_file(const char *old_name, const char *new_name)
+{
+    string old_file_name(old_name);
+    string new_file_name(new_name);
+
+    scoped_lock lock_guard(lock_);
+    auto iter = buffer_pools_.find(old_file_name);
+    if (iter == buffer_pools_.end()) {
+        LOG_WARN("File to rename not found in buffer pool manager.", "file", old_name);
+        return RC::FILE_NOT_OPENED;
+    }
+
+    DiskBufferPool* bp = iter->second;
+    
+    // 从 map 中移除旧条目
+    buffer_pools_.erase(iter);
+    
+    // 更新 DiskBufferPool 内部记录的文件名
+    bp->rename_file(new_file_name);
+    
+    // 用新文件名作为键，重新插入 map
+    buffer_pools_[new_file_name] = bp;
+
+    LOG_INFO("Buffer pool manager state updated for file rename.", "from", old_name, "to", new_name);
+    return RC::SUCCESS;
 }
 
 RC BufferPoolManager::open_file(LogHandler &log_handler, const char *_file_name, DiskBufferPool *&_bp)

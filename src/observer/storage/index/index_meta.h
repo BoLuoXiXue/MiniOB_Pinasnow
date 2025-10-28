@@ -39,6 +39,8 @@ public:
 
   RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false);
   RC init(const char *name, const FieldMeta &field, bool is_unique = false);
+  RC init(const char *name, const FieldMeta &field);
+  void set_field(const string &new_field_name);
 
 public:
   const char *name() const;

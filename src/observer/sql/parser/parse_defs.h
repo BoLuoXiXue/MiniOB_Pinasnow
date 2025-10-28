@@ -249,6 +249,27 @@ struct DropTableSqlNode
 };
 
 /**
+ * @brief 描述一个alter table语句
+ * @ingroup SQLParser
+ */
+struct AlterTableSqlNode
+{
+  enum AlterType {
+    RENAME_TABLE,
+    ADD_COLUMN,
+    DROP_COLUMN,
+    CHANGE_COLUMN
+  };
+
+  AlterType type;
+  string relation_name;
+  string new_relation_name; // for RENAME TO
+  string column_name;       // for DROP COLUMN, CHANGE COLUMN (old name)
+  string new_column_name;   // for CHANGE COLUMN (new name)
+  unique_ptr<AttrInfoSqlNode> attr_info; // for ADD COLUMN, CHANGE COLUMN
+};
+
+/**
  * @brief 描述一个analyze table语句
  * @ingroup SQLParser
  */
@@ -367,6 +388,7 @@ enum SqlCommandFlag
   SCF_DELETE,
   SCF_CREATE_TABLE,
   SCF_DROP_TABLE,
+  SCF_ALTER_TABLE,
   SCF_ANALYZE_TABLE,
   SCF_CREATE_INDEX,
   SCF_DROP_INDEX,
@@ -400,6 +422,7 @@ public:
   UpdateSqlNode       update;
   CreateTableSqlNode  create_table;
   DropTableSqlNode    drop_table;
+  AlterTableSqlNode   alter_table;
   AnalyzeTableSqlNode analyze_table;
   CreateIndexSqlNode  create_index;
   DropIndexSqlNode    drop_index;
