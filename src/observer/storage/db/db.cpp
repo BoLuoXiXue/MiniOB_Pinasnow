@@ -190,15 +190,18 @@ RC Db::drop_table(const char *table_name)
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
+  // 2. 从已打开的表中移除
   opened_tables_.erase(table_name);
   LOG_INFO("Table '%s' removed from opened list.", table_name);
 
+  // 3. 调用 Table 自己的方法来统一删除所有物理文件
   rc = table->drop_physical_files();
   if (rc != RC::SUCCESS) {
     LOG_WARN("Failed to drop all physical files for table '%s'.", table_name);
     // 即使文件删除失败，也要继续清理内存
   }
 
+  // 4. 释放Table对象的内存，触发析构，清理内存资源
   delete table;
   table = nullptr;
 
@@ -620,9 +623,9 @@ RC Db::alter_table(const AlterTableStmt &stmt)
     string new_data_file = table_data_file(path_.c_str(), table_name.c_str());
     buffer_pool_manager_->rename_file(temp_data_file.c_str(), new_data_file.c_str());
     // 遍历新表（即原来的影子表）的所有索引
-    const TableMeta& new_meta = shadow_table->table_meta();
-    for (int i = 0; i < new_meta.index_num(); ++i) {
-        const IndexMeta* index_meta = new_meta.index(i);
+    const TableMeta& shadow_table_meta = shadow_table->table_meta();
+    for (int i = 0; i < shadow_table_meta.index_num(); ++i) {
+        const IndexMeta* index_meta = shadow_table_meta.index(i);
         
         // 构建临时索引文件名和新的索引文件名
         string temp_index_file = table_index_file(path_.c_str(), temp_table_name.c_str(), index_meta->name());
