@@ -23,13 +23,24 @@ public:
   virtual ~BinderContext() = default;
 
   void add_table(Table *table) { query_tables_.push_back(table); }
-
+  RC add_table_alias(const string &table_name, const string &alias_name)
+  {
+    if(table_alias_map_.count(alias_name) > 0) {
+      // 已存在该别名，说明有重复别名，报错
+      return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+    }
+    table_alias_map_[alias_name] = table_name;
+    return RC::SUCCESS;
+  }
+  // 根据表名或表别名查找表，若 table_name 是表别名，则先映射为表名再查找
   Table *find_table(const char *table_name) const;
 
   const vector<Table *> &query_tables() const { return query_tables_; }
 
 private:
   vector<Table *> query_tables_;
+  // 表别名到表名的映射，用于在绑定表达式时解析表别名
+  unordered_map<string, string> table_alias_map_;
 };
 
 /**
@@ -59,6 +70,8 @@ private:
       unique_ptr<Expression> &arithmetic_expr, vector<unique_ptr<Expression>> &bound_expressions);
   RC bind_aggregate_expression(
       unique_ptr<Expression> &aggregate_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_function_expression
+      (unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
 
 private:
   BinderContext &context_;

@@ -45,6 +45,7 @@ public:
 
   Tuple *current_tuple() override;
 
+  // select 的最顶层算子是 ProjectPhysicalOperator，需要将 tuple schema 返回给 SqlResult，这里修改该函数以支持别名
   RC tuple_schema(TupleSchema &schema) const override;
 
 private:

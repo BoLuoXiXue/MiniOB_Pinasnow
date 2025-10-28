@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple.h"
 #include "sql/expr/arithmetic_operator.hpp"
+#include <cmath> // 为 functionexpr 增加此头文件
 
 using namespace std;
 
@@ -672,4 +673,301 @@ RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &ty
     rc = RC::INVALID_ARGUMENT;
   }
   return rc;
+}
+////////////////////////////////////////////////////////////////////////////////
+// FunctionExpr Implementation
+
+FunctionExpr::FunctionExpr(Type type, Expression *child, Value additional_param)
+    : func_type_(type), child_(child), additional_param_(additional_param)
+{}
+
+FunctionExpr::FunctionExpr(Type type, unique_ptr<Expression> child, Value additional_param)
+    : func_type_(type), child_(std::move(child)), additional_param_(additional_param)
+{}
+
+bool FunctionExpr::equal(const Expression &other) const
+{
+  if (this == &other) {
+    return true;
+  }
+  if (type() != other.type()) {
+    return false;
+  }
+  const auto &other_func_expr = static_cast<const FunctionExpr &>(other);
+  // 在目前的实现中，相同类型的 FunctionExpr 的 additional_param_ 一定是相同类型的 Value，因此可以直接比较
+  return func_type_ == other_func_expr.func_type_ && child_->equal(*other_func_expr.child_) && additional_param_.compare(other_func_expr.additional_param_) == 0;
+}
+
+AttrType FunctionExpr::value_type() const
+{
+  switch (func_type_) {
+    case Type::LENGTH: return AttrType::INTS;
+    case Type::ROUND: return AttrType::FLOATS;
+    case Type::DATE_FORMAT: return AttrType::CHARS;
+    default: return AttrType::UNDEFINED;
+  }
+}
+
+int FunctionExpr::value_length() const
+{
+  switch (func_type_) {
+    case Type::LENGTH: return sizeof(int);
+    case Type::ROUND: return sizeof(float);
+    // 暂时设 DATE_FORMAT 返回的字符串最大长度为 255
+    case Type::DATE_FORMAT: return 255;  // 字符串类型，返回最大长度
+    default: return 4;
+  }
+}
+
+RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
+{
+  Value child_value;
+  RC    rc = child_->get_value(tuple, child_value);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 处理 NULL 值
+  if (child_value.is_null()) {
+    value.set_null();
+    return RC::SUCCESS;
+  }
+
+  switch (func_type_) {
+    case Type::LENGTH: return calc_length(child_value, value);
+    case Type::ROUND: return calc_round(child_value, value);
+    case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    default: return RC::UNIMPLEMENTED;
+  }
+}
+
+// 暂时不管 column 版本的实现
+// RC FunctionExpr::get_column(Chunk &chunk, Column &column)
+// {
+//   if (pos_ != -1) {
+//     column.reference(chunk.column(pos_));
+//     return RC::SUCCESS;
+//   }
+
+//   Column child_column;
+//   RC     rc = child_->get_column(chunk, child_column);
+//   if (rc != RC::SUCCESS) {
+//     return rc;
+//   }
+
+//   column.init(value_type(), value_length(), child_column.count());
+
+//   for (int i = 0; i < child_column.count(); ++i) {
+//     Value child_value = child_column.get_value(i);
+//     Value result_value;
+
+//     // 处理 NULL 值
+//     if (child_value.is_null()) {
+//       result_value.set_null();
+//       column.append_value(result_value);
+//       continue;
+//     }
+
+//     switch (func_type_) {
+//       case Type::LENGTH: rc = calc_length(child_value, result_value); break;
+//       case Type::ROUND: rc = calc_round(child_value, result_value); break;
+//       case Type::DATE_FORMAT: rc = calc_date_format(child_value, result_value); break;
+//       default: rc = RC::UNIMPLEMENTED; break;
+//     }
+
+//     if (rc != RC::SUCCESS) {
+//       return rc;
+//     }
+
+//     column.append_value(result_value);
+//   }
+
+//   return RC::SUCCESS;
+// }
+
+RC FunctionExpr::try_get_value(Value &value) const
+{
+  Value child_value;
+  RC    rc = child_->try_get_value(child_value);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 处理 NULL 值
+  if (child_value.is_null()) {
+    value.set_null();
+    return RC::SUCCESS;
+  }
+
+  switch (func_type_) {
+    case Type::LENGTH: return calc_length(child_value, value);
+    case Type::ROUND: return calc_round(child_value, value);
+    case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    default: return RC::UNIMPLEMENTED;
+  }
+}
+
+RC FunctionExpr::calc_length(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是字符串类型，否则返回错误
+  if(input.attr_type() != AttrType::CHARS){
+    LOG_WARN("LENGTH function requires a string input");
+    return RC::INVALID_ARGUMENT;
+  }
+  // 转换为字符串并计算长度
+  string str_value = input.to_string();
+  result.set_int(static_cast<int>(str_value.length()));
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_round(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是浮点类型，否则返回错误
+  if (input.attr_type() != AttrType::FLOATS) {
+    LOG_WARN("ROUND function requires a float input");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  float value = 0.0f;
+  // 考虑多类型示例：根据输入类型获取浮点值
+  // if (input.attr_type() == AttrType::INTS) {
+  //   value = static_cast<float>(input.get_int());
+  // } else if (input.attr_type() == AttrType::FLOATS) {
+  //   value = input.get_float();
+  // } else {
+  //   // 尝试转换字符串为浮点数
+  //   try {
+  //     value = std::stof(input.to_string());
+  //   } catch (...) {
+  //     LOG_WARN("failed to convert value to float for ROUND function");
+  //     return RC::INVALID_ARGUMENT;
+  //   }
+  // }
+  value = input.get_float();
+
+  // 检查是否有第二个参数（小数位数）
+  int decimal_places = 0;
+  if (additional_param_.attr_type() != AttrType::UNDEFINED) {
+    // 检查额外参数是否符合要求
+    if (additional_param_.attr_type() != AttrType::INTS) {
+      LOG_WARN("ROUND function requires an integer as the second argument for decimal places");
+      return RC::INVALID_ARGUMENT;
+    }
+    decimal_places = additional_param_.get_int();
+  }
+
+  // 将小数点向右移动 decimal_places（若为负数，则向左移动） 位，保证小数点在所要求的舍入位置末尾，对该整数进行四舍五入后再将小数点移回
+  float multiplier = std::pow(10.0f, decimal_places);
+  float rounded    = std::round(value * multiplier) / multiplier;
+
+  result.set_float(rounded);
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_date_format(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是日期字符串类型，否则返回错误
+  // 尝试将 input 转换成 date 类型，以验证其为日期字符串
+  Value date_value;
+  RC rc = input.cast_to(input, AttrType::CHARS, date_value);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("DATE_FORMAT function requires a date string input");
+    return rc;
+  }
+
+  // 从 date 类型 value 中获取日期字符串
+  string date_str = date_value.to_string();
+
+  // 获取格式字符串
+  string format_str;
+  if (additional_param_.attr_type() == AttrType::CHARS) {
+    format_str = additional_param_.get_string();
+  } else {
+    LOG_WARN("DATE_FORMAT requires a format string");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  string formatted = format_date_string(date_str, format_str);
+  result.set_string(formatted.c_str());
+
+  return RC::SUCCESS;
+}
+
+string FunctionExpr::format_date_string(const string &date_str, const string &format) const
+{
+  // 解析日期字符串 (假设格式为 YYYY-MM-DD)
+  int year = 0, month = 0, day = 0;
+
+  // 尝试解析日期
+  // 程序不出现错误不可能解析失败
+  if (sscanf(date_str.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
+    ASSERT(false, "failed to parse date string");
+  }
+
+  // 月份名称数组
+  const char *month_names[] = {"January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"};
+
+  string result;
+  size_t i = 0;
+
+  while (i < format.length()) {
+    if (format[i] == '%' && i + 1 < format.length()) {
+      char specifier = format[i + 1];
+      switch (specifier) {
+        case 'Y':  // 四位年份
+          result += std::to_string(year);
+          break;
+        case 'y':  // 两位年份
+        {
+          int short_year = year % 100;
+          if (short_year < 10) {
+            result += "0";
+          }
+          result += std::to_string(short_year);
+        } break;
+        case 'm':  // 两位月份（01-12）
+          if (month < 10) {
+            result += "0";
+          }
+          result += std::to_string(month);
+          break;
+        case 'd':  // 两位日期（01-31）
+          if (day < 10) {
+            result += "0";
+          }
+          result += std::to_string(day);
+          break;
+        case 'D':  // 日期（1-31）
+          result += std::to_string(day);
+          break;
+        case 'M':  // 月份名称
+          if (month >= 1 && month <= 12) {
+            result += month_names[month - 1];
+          } else {
+            result += "Invalid";
+          }
+          break;
+        default:  // 非法格式符，去掉 % 保留格式符字符
+          result += specifier;
+          break;
+      }
+      i += 2;  // 跳过 % 和格式符
+    } else {
+      result += format[i];
+      i++;
+    }
+  }
+
+  return result;
 }

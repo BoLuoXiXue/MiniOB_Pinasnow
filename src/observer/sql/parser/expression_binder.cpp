@@ -22,7 +22,17 @@ using namespace common;
 
 Table *BinderContext::find_table(const char *table_name) const
 {
-  auto pred = [table_name](Table *table) { return 0 == strcasecmp(table_name, table->name()); };
+  // 若传入的 table_name 是别名，则替换为真实表名
+  if(table_alias_map_.count(table_name)) {
+    table_name = table_alias_map_.at(table_name).c_str();
+  }
+
+  // 定义查找谓词，会捕获 table_name 参数
+  auto pred = [table_name](Table *table) {
+    // 不区分大小写的字符串比较
+    return 0 == strcasecmp(table_name, table->name());
+  };
+
   auto iter = ranges::find_if(query_tables_, pred);
   if (iter == query_tables_.end()) {
     return nullptr;
@@ -88,6 +98,10 @@ RC ExpressionBinder::bind_expression(unique_ptr<Expression> &expr, vector<unique
 
     case ExprType::AGGREGATION: {
       ASSERT(false, "shouldn't be here");
+    } break;
+
+    case ExprType::FUNCTION: {
+      return bind_function_expression(expr, bound_expressions);
     } break;
 
     default: {
@@ -452,5 +466,51 @@ RC ExpressionBinder::bind_aggregate_expression(
   }
 
   bound_expressions.emplace_back(std::move(aggregate_expr));
+  return RC::SUCCESS;
+}
+
+// 添加函数表达式的绑定
+RC ExpressionBinder::bind_function_expression(
+    unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  auto function_expr = static_cast<FunctionExpr *>(expr.get());
+
+  // 获取子表达式并进行绑定
+  unique_ptr<Expression>        &child_expr = function_expr->child();
+  vector<unique_ptr<Expression>> child_bound_expressions;
+
+  RC rc = bind_expression(child_expr, child_bound_expressions);
+
+  // bind 之后，先检查 rc，再检查子表达式数量
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to bind child expression of function. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 函数表达式的子表达式必须只有一个
+  if (child_bound_expressions.size() != 1) {
+    LOG_WARN("invalid children number of function expression: %d", child_bound_expressions.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 如果绑定后的子表达式与原表达式不同，则更新子表达式
+  // 若一个表达式不需要绑定（或者只是其子表达式需要绑定），则在 bind_expression 过程中不会创建新的表达式对象，而是直接将原表达式指针 move 入 bound_expressions 向量中
+  if (child_bound_expressions[0].get() != child_expr.get()) {
+    child_expr.reset(child_bound_expressions[0].release());
+  }
+
+  // 验证函数表达式的参数类型是否合法
+  // 验证逻辑放在函数表达式的 get_value 方法中
+  // rc = check_function_expression(*function_expr);
+  // if (OB_FAIL(rc)) {
+  //   LOG_WARN("invalid function expression. rc=%s", strrc(rc));
+  //   return rc;
+  // }
+
+  bound_expressions.emplace_back(std::move(expr));
   return RC::SUCCESS;
 }

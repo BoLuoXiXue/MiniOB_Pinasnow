@@ -57,6 +57,10 @@ RC ProjectPhysicalOperator::close()
 }
 Tuple *ProjectPhysicalOperator::current_tuple()
 {
+  // 注意 children_ 可能为空，因为存在无表 select，此时 ProjectPhysicalOperator 没有子算子，只有表达式
+  if (children_.empty()) {
+    return &tuple_;
+  }
   tuple_.set_tuple(children_[0]->current_tuple());
   return &tuple_;
 }
@@ -64,6 +68,11 @@ Tuple *ProjectPhysicalOperator::current_tuple()
 RC ProjectPhysicalOperator::tuple_schema(TupleSchema &schema) const
 {
   for (const unique_ptr<Expression> &expression : expressions_) {
+    // 若有别名，则使用别名
+    if(expression->alias() && strlen(expression->alias()) > 0) {
+      schema.append_cell(expression->alias());
+      continue;
+    }
     schema.append_cell(expression->name());
   }
   return RC::SUCCESS;

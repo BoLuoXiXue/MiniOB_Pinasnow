@@ -47,6 +47,7 @@ enum class ExprType
   CONJUNCTION,  ///< 多个表达式使用同一种关系(AND或OR)来联结
   ARITHMETIC,   ///< 算术运算
   AGGREGATION,  ///< 聚合运算
+  FUNCTION,     ///< 函数运算
 };
 
 /**
@@ -115,7 +116,9 @@ public:
    * @brief 表达式的名字，比如是字段名称，或者用户在执行SQL语句时输入的内容
    */
   virtual const char *name() const { return name_.c_str(); }
+  virtual const char *alias() const { return alias_.c_str(); }
   virtual void        set_name(string name) { name_ = name; }
+  virtual void       set_alias(string alias) { alias_ = alias; }
 
   /**
    * @brief 表达式在下层算子返回的 chunk 中的位置
@@ -139,6 +142,8 @@ protected:
 
 private:
   string name_;
+  // 增加 alias 字段，用于存储表达式的别名
+  string alias_;
 };
 
 class StarExpr : public Expression
@@ -530,4 +535,58 @@ public:
 private:
   Type                   aggregate_type_;
   unique_ptr<Expression> child_;
+};
+
+// 在 AggregateExpr 类之后添加
+
+/**
+ * @brief 函数表达式
+ * @ingroup Expression
+ */
+class FunctionExpr : public Expression
+{
+public:
+  enum class Type
+  {
+    LENGTH,
+    ROUND,
+    DATE_FORMAT,
+  };
+  
+public:
+  FunctionExpr(Type type, Expression *child, Value addtional_param);
+  FunctionExpr(Type type, unique_ptr<Expression> child, Value additional_param);
+  virtual ~FunctionExpr() = default;
+
+  unique_ptr<Expression> copy() const override
+  {
+    return make_unique<FunctionExpr>(func_type_, child_->copy(), additional_param_);
+  }
+
+  bool equal(const Expression &other) const override;
+  ExprType type() const override { return ExprType::FUNCTION; }
+
+  AttrType value_type() const override;
+  int      value_length() const override;
+
+  RC get_value(const Tuple &tuple, Value &value) const override;
+  RC get_column(Chunk &chunk, Column &column) override;
+  RC try_get_value(Value &value) const override;
+
+  Type func_type() const { return func_type_; }
+  unique_ptr<Expression> &child() { return child_; }
+  const unique_ptr<Expression> &child() const { return child_; }
+  const Value &additional_param() const { return additional_param_; }
+
+private:
+  RC calc_length(const Value &input, Value &result) const;
+  RC calc_round(const Value &input, Value &result) const;
+  RC calc_date_format(const Value &input, Value &result) const;
+
+  string format_date_string(const string &date_str, const string &format) const;
+
+private:
+  FunctionExpr::Type     func_type_;  ///< 函数名称
+  unique_ptr<Expression> child_;      ///< 函数参数表达式
+  Value                  additional_param_; ///< 函数的附加参数，比如 ROUND 的小数位数，DATE_FORMAT 的格式字符串
 };

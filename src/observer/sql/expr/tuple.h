@@ -165,7 +165,7 @@ public:
 };
 
 /**
- * @brief 一行数据的元组，把存储层的Record封装成Tuple，是数据从存储层进入执行引擎的桥梁
+ * @brief 一行数据的元组，把存储层的Record封装成Tuple，是数据从存储层进入执行引擎的桥梁，在 TableScanOperator 和 IndexScanOperator 中使用
  * @ingroup Tuple
  * @details 直接就是获取表中的一条记录
  */

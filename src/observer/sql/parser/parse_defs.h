@@ -80,6 +80,35 @@ struct ConditionSqlNode
   // Value          right_value;    ///< right-hand side value if right_is_attr = FALSE
 };
 
+// 新结构体，表示带别名的表，用于解析 from 子句中的表和别名，替换原 select 中 relations 类型
+struct RelationWithAlias {
+  string relation_name;
+  string alias_name;
+};
+
+/**
+ * @brief JOIN 类型枚举
+ */
+enum class JoinType
+{
+  INNER_JOIN,  // 内连接
+  // 后续可以扩展 LEFT_JOIN, RIGHT_JOIN 等
+};
+
+/**
+ * @brief 表示一个 JOIN 节点
+ * @details 包含 JOIN 的表、类型和 ON 条件
+ */
+struct JoinNode
+{
+  JoinType                 join_type = JoinType::INNER_JOIN;   ///< JOIN 类型
+  bool                     is_right_null = false;              ///< 右表是否为空，用于隐式内连接
+  RelationWithAlias        left_relation;    ///< 要连接的表及其别名
+  RelationWithAlias        right_relation;   ///< 要连接的表及其别名
+  vector<ConditionSqlNode> conditions;  ///< ON 条件列表（支持多个条件用 AND 连接）
+  JoinNode() = default;
+};
+
 /**
  * @brief 描述一个select语句
  * @ingroup SQLParser
@@ -94,7 +123,7 @@ struct ConditionSqlNode
 struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
-  vector<string>                 relations;    ///< 查询的表
+  vector<RelationWithAlias>                 relations;    ///< 查询的表
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
 };

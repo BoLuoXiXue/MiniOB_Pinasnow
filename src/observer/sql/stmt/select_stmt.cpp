@@ -45,7 +45,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   vector<Table *>                tables;
   unordered_map<string, Table *> table_map;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
-    const char *table_name = select_sql.relations[i].c_str();
+    const char *table_name = select_sql.relations[i].relation_name.c_str();
     if (nullptr == table_name) {
       LOG_WARN("invalid argument. relation name is null. index=%d", i);
       return RC::INVALID_ARGUMENT;
@@ -58,6 +58,18 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
 
     binder_context.add_table(table);
+    
+    // 添加表别名到绑定上下文
+    const string &alias_name = select_sql.relations[i].alias_name;
+    if (!alias_name.empty()) {
+      // 在该函数中校验表的别名唯一性，确保没有重复的表别名
+      RC rc = binder_context.add_table_alias(table_name, alias_name);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to add table alias. rc=%s", strrc(rc));
+        return rc;
+      }
+    }
+    
     tables.push_back(table);
     table_map.insert({table_name, table});
   }

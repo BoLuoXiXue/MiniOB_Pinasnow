@@ -66,7 +66,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
 
   RC rc = RC::SUCCESS;
 
-  // 使用 table_name.table记录一个表的元数据
+  // 创建表的元数据文件，使用 table_name.table记录一个表的元数据
   // 判断表文件是否已经存在
   int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
   if (fd < 0) {
@@ -83,6 +83,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
   // 创建文件
   // 非 mvcc 事务模型，则 trx_fields 为空
   const vector<FieldMeta> *trx_fields = db->trx_kit().trx_fields();
+  // 初始化表的元数据
   if ((rc = table_meta_.init(table_id, name, trx_fields, attributes, primary_keys, storage_format, storage_engine)) != RC::SUCCESS) {
     LOG_ERROR("Failed to init table meta. name:%s, ret:%d", name, rc);
     return rc;  // delete table file
@@ -101,6 +102,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
 
   db_       = db;
 
+  // 创建数据文件，写入文件头
   string             data_file = table_data_file(base_dir, name);
   BufferPoolManager &bpm       = db->buffer_pool_manager();
   rc                           = bpm.create_file(data_file.c_str());
@@ -109,6 +111,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
     return rc;
   }
 
+  // 确定表的存储引擎类型，并创建相应的存储引擎实例
   if (table_meta_.storage_engine() == StorageEngine::HEAP) {
     engine_ = make_unique<HeapTableEngine>(&table_meta_, db_, this);
   } else if (table_meta_.storage_engine() == StorageEngine::LSM) {
@@ -118,6 +121,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
     LOG_WARN("Unsupported storage engine type: %d", table_meta_.storage_engine());
     return rc;
   }
+  // open 函数打开数据文件（将数据文件与 DiskBufferPool 关联并加载文件头页）并创建和初始化 record handler，并打开所有索引文件并将索引对象加入到 indexes_ 中
   rc = engine_->open();
   if (rc != RC::SUCCESS) {
     LOG_WARN("Failed to open table %s due to engine open failed.", data_file.c_str());
