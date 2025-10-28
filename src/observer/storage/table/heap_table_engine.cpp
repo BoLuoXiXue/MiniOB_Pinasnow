@@ -349,38 +349,57 @@ RC HeapTableEngine::open()
 
 RC HeapTableEngine::drop_physical_files()
 {
-  RC rc = RC::SUCCESS;
-  LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
+    RC rc = RC::SUCCESS;
+    LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
 
-  // 1. 删除所有索引文件
-  for (Index *index : indexes_) {
-    string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index->index_meta().name());
-    if (std::filesystem::exists(index_file_path)) {
-      error_code ec;
-      std::filesystem::remove(std::filesystem::path(index_file_path), ec);
-      if (ec) {
-        LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
-        rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
-      } else {
-        LOG_INFO("Index file removed: %s", index_file_path.c_str());
-      }
+    // 步骤 1: 关闭所有索引文件的句柄
+    // 这将通过 BplusTreeIndex::~BplusTreeIndex() -> BplusTreeIndex::close() 
+    // -> BplusTreeHandler::close() -> DiskBufferPool::close_file() 
+    // 来释放文件句柄并从 BufferPoolManager 中注销。
+    for (Index *index : indexes_) {
+        delete index;
     }
-  }
+    indexes_.clear(); // 清空向量，因为指针已失效
 
-  // 2. 删除数据文件
-  string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
-  if (std::filesystem::exists(data_file_path)) {
-    error_code ec;
-    std::filesystem::remove(std::filesystem::path(data_file_path), ec);
-    if (ec) {
-      LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
-      rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
-    } else {
-      LOG_INFO("Data file removed: %s", data_file_path.c_str());
+    // 步骤 2: 关闭数据文件的句柄
+    if (data_buffer_pool_) {
+        data_buffer_pool_->close_file();
+        data_buffer_pool_ = nullptr; // 防止在析构函数中二次关闭
     }
-  }
 
-  return rc;
+    // --- 现在所有文件句柄都已关闭，可以安全地删除文件 ---
+
+    // 步骤 3: 删除所有索引的物理文件
+    // 我们需要从元数据中获取索引信息，因为内存中的 Index 对象已被销毁
+    for (int i = 0; i < table_meta_->index_num(); ++i) {
+        const IndexMeta* index_meta = table_meta_->index(i);
+        string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index_meta->name());
+        if (std::filesystem::exists(index_file_path)) {
+            error_code ec;
+            std::filesystem::remove(std::filesystem::path(index_file_path), ec);
+            if (ec) {
+                LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
+                rc = RC::FILE_REMOVE;
+            } else {
+                LOG_INFO("Index file removed: %s", index_file_path.c_str());
+            }
+        }
+    }
+
+    // 步骤 4: 删除数据文件
+    string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
+    if (std::filesystem::exists(data_file_path)) {
+        error_code ec;
+        std::filesystem::remove(std::filesystem::path(data_file_path), ec);
+        if (ec) {
+            LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
+            rc = RC::FILE_REMOVE;
+        } else {
+            LOG_INFO("Data file removed: %s", data_file_path.c_str());
+        }
+    }
+
+    return rc;
 }
 
 RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
