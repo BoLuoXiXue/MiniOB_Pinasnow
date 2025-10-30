@@ -22,8 +22,9 @@ See the Mulan PSL v2 for more details. */
 const static Json::StaticString FIELD_NAME("name");
 const static Json::StaticString FIELD_FIELD_NAME("field_name");
 const static Json::StaticString FIELD_FIELDS_ARRAY("fields");
+const static Json::StaticString FIELD_IS_UNIQUE("is_unique");
 
-RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields)
+RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique)
 {
   if (common::is_blank(name)) {
     LOG_ERROR("Failed to init index, name is empty.");
@@ -36,6 +37,7 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &field
   }
 
   name_ = name;
+  is_unique_ = is_unique;
   fields_.clear();
   fields_.reserve(fields.size());
   for (const FieldMeta *field : fields) {
@@ -48,15 +50,16 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &field
   return RC::SUCCESS;
 }
 
-RC IndexMeta::init(const char *name, const FieldMeta &field)
+RC IndexMeta::init(const char *name, const FieldMeta &field, bool is_unique)
 {
   std::vector<const FieldMeta *> metas = {&field};
-  return init(name, metas);
+  return init(name, metas, is_unique);
 }
 
 void IndexMeta::to_json(Json::Value &json_value) const
 {
   json_value[FIELD_NAME]       = name_;
+  json_value[FIELD_IS_UNIQUE]  = is_unique_;
   if (!fields_.empty()) {
     json_value[FIELD_FIELD_NAME] = fields_.front();
     Json::Value field_array(Json::arrayValue);
@@ -72,9 +75,16 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
   const Json::Value &name_value  = json_value[FIELD_NAME];
   const Json::Value &field_value = json_value[FIELD_FIELD_NAME];
   const Json::Value &fields_array = json_value[FIELD_FIELDS_ARRAY];
+  const Json::Value &is_unique_value = json_value[FIELD_IS_UNIQUE];
+  
   if (!name_value.isString()) {
     LOG_ERROR("Index name is not a string. json value=%s", name_value.toStyledString().c_str());
     return RC::INTERNAL;
+  }
+
+  bool is_unique = false;
+  if (is_unique_value.isBool()) {
+    is_unique = is_unique_value.asBool();
   }
 
   std::vector<const FieldMeta *> field_metas;
@@ -109,7 +119,7 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
     field_metas.push_back(field);
   }
 
-  return index.init(name_value.asCString(), field_metas);
+  return index.init(name_value.asCString(), field_metas, is_unique);
 }
 
 const char *IndexMeta::name() const { return name_.c_str(); }
@@ -124,7 +134,11 @@ const char *IndexMeta::field() const
 
 void IndexMeta::desc(ostream &os) const
 {
-  os << "index name=" << name_ << ", fields=";
+  os << "index name=" << name_;
+  if (is_unique_) {
+    os << " (unique)";
+  }
+  os << ", fields=";
   for (size_t i = 0; i < fields_.size(); i++) {
     if (i != 0) {
       os << ",";

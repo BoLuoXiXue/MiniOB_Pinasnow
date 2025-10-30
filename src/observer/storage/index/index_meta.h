@@ -37,14 +37,15 @@ class IndexMeta
 public:
   IndexMeta() = default;
 
-  RC init(const char *name, const std::vector<const FieldMeta *> &fields);
-  RC init(const char *name, const FieldMeta &field);
+  RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false);
+  RC init(const char *name, const FieldMeta &field, bool is_unique = false);
 
 public:
   const char *name() const;
   const char *field() const;
   const std::vector<std::string> &fields() const { return fields_; }
   int field_count() const { return static_cast<int>(fields_.size()); }
+  bool is_unique() const { return is_unique_; }
 
   void desc(ostream &os) const;
 
@@ -55,4 +56,5 @@ public:
 protected:
   string                  name_;    // index's name
   std::vector<std::string> fields_; // ordered list of field names
+  bool                    is_unique_ = false; // whether this is a unique index
 };

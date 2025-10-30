@@ -193,6 +193,7 @@ struct CreateIndexSqlNode
   string        index_name;       ///< Index name
   string        relation_name;    ///< Relation name
   vector<string> attribute_names; ///< Attribute names (one or many)
+  bool          is_unique = false; ///< Whether this is a unique index
 };
 
 /**

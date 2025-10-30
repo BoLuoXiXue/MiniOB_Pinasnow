@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <list>
 
 BplusTreeIndex::~BplusTreeIndex() noexcept { close(); }
 
@@ -150,6 +151,22 @@ RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
 {
   std::vector<char> key_buffer(attr_length_);
   build_key_buffer(record, key_buffer);
+  
+  // 对于唯一索引，在插入前检查该键是否已存在
+  if (index_meta_.is_unique()) {
+    std::list<RID> existing_rids;
+    RC rc = index_handler_.get_entry(key_buffer.data(), attr_length_, existing_rids);
+    
+    if (rc == RC::SUCCESS && !existing_rids.empty()) {
+      // 如果找到已存在的键，返回重复键错误
+      LOG_TRACE("Duplicate key found in unique index %s", index_meta_.name());
+      return RC::RECORD_DUPLICATE_KEY;
+    } else if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
+      // 查询过程中出错
+      return rc;
+    }
+  }
+  
   return index_handler_.insert_entry(key_buffer.data(), rid);
 }
 
