@@ -225,7 +225,7 @@ const TableMeta &Table::table_meta() const { return table_meta_; }
 RC Table::make_record(int value_num, const Value *values, Record &record)
 {
   RC rc = RC::SUCCESS;
-  // 检查字段类型是否一致
+  // 检查值的数量是否与表的字段数量匹配
   if (value_num + table_meta_.sys_field_num() != table_meta_.field_num()) {
     LOG_WARN("Input values don't match the table's schema, table name:%s", table_meta_.name());
     return RC::SCHEMA_FIELD_MISSING;
@@ -237,12 +237,27 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
   char *record_data = (char *)malloc(record_size);
   memset(record_data, 0, record_size);
 
+  // 创建空值位图对象，以便在设置字段值时使用
+  int user_field_num = table_meta_.field_num() - table_meta_.sys_field_num();
+  common::Bitmap null_bitmap(record_data, user_field_num);
+
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
-    // 忽略不可见的系统字段
+    // 目前忽略不可见的系统字段，记录里的这些字段不在这里设置
     const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
     const Value &    value = values[i];
-    // 类型不匹配则进行类型转换
-    if (field->type() != value.attr_type()) {
+    
+    // 只有在字段允许为空的情况下，才设置 空值位图，如果字段不为空则空值位图保持默认的0值，表示非空
+    if (value.is_null()) {
+      if (!field->nullable()) {
+        LOG_WARN("Field %s cannot be NULL", field->name());
+        free(record_data);
+        return RC::INVALID_ARGUMENT;
+      }
+      // 在空值位图中标记该字段为 NULL，不在 record 中存储具体的值，保持默认的0值
+      null_bitmap.set_bit(i);
+    }
+    // 类型不匹配则进行类型转换，但要注意空值不能转换
+    else if (field->type() != value.attr_type()) {
       Value real_value;
       rc = Value::cast_to(value, field->type(), real_value);
       if (OB_FAIL(rc)) {

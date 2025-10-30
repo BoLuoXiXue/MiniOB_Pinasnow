@@ -15,6 +15,7 @@
 #include "sql/operator/table_get_logical_operator.h"
 #include "sql/operator/group_by_logical_operator.h"
 #include "sql/operator/update_logical_operator.h" // <-- 新增
+#include "sql/operator/order_by_logical_operator.h" // <-- 新增
 
 #include "sql/stmt/calc_stmt.h"
 #include "sql/stmt/delete_stmt.h"
@@ -128,7 +129,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     last_oper = &predicate_oper;
   }
 
-  // 构建分组逻辑算子
+  // 构建分组逻辑算子（包含 HAVING 子句）
   unique_ptr<LogicalOperator> group_by_oper;
   rc = create_group_by_plan(select_stmt, group_by_oper);
   if (OB_FAIL(rc)) {
@@ -145,6 +146,22 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     last_oper = &group_by_oper;
   }
 
+  // 新增：构建 ORDER BY 逻辑算子
+  unique_ptr<LogicalOperator> order_by_oper;
+  rc = create_order_by_plan(select_stmt, order_by_oper);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to create order by logical plan. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 将 ORDER BY 算子放在分组算子之上（ORDER BY 在 GROUP BY 之后）
+  if (order_by_oper) {
+    if (*last_oper) {
+      order_by_oper->add_child(std::move(*last_oper));
+    }
+    last_oper = &order_by_oper;
+  }
+
   // 构建投影逻辑算子
   unique_ptr<LogicalOperator> project_oper = make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
   if (*last_oper) {
@@ -157,7 +174,47 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
   return RC::SUCCESS;
 }
 
+// 新增：创建 ORDER BY 逻辑算子的辅助函数
+RC LogicalPlanGenerator::create_order_by_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator)
+{
+  vector<OrderByNode> &order_by_nodes = select_stmt->order_by();
+
+  // 如果没有 ORDER BY 子句，直接返回
+  if (order_by_nodes.empty()) {
+    logical_operator = nullptr;
+    return RC::SUCCESS;
+  }
+
+  // 创建 ORDER BY 逻辑算子
+  logical_operator = make_unique<OrderByLogicalOperator>(std::move(order_by_nodes));
+
+  return RC::SUCCESS;
+}
+
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)
+{
+  RC rc = RC::SUCCESS;
+
+  // 使用 AND 连接所有比较表达式
+  unique_ptr<ConjunctionExpr> conjunction_expr;
+  // 调用 create_conjunction_expr 来通过 filter_stmt 构建联结表达式
+  rc = create_conjunction_expr(filter_stmt, conjunction_expr);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to create conjunction expression. rc=%s", strrc(rc));
+    return rc;
+  }
+  // 构建谓词逻辑算子
+  // 先创建一个空指针
+  unique_ptr<PredicateLogicalOperator> predicate_oper;
+  if(conjunction_expr) {
+    /// 从联结表达式创建谓词逻辑算子
+    predicate_oper = unique_ptr<PredicateLogicalOperator>(new PredicateLogicalOperator(std::move(conjunction_expr)));
+  }
+  logical_operator = std::move(predicate_oper);
+  return rc;
+}
+
+RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique_ptr<ConjunctionExpr> &conjunction_expr)
 {
   RC rc = RC::SUCCESS;
 
@@ -174,8 +231,9 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
     unique_ptr<Expression> left  = left_expr->copy();
     unique_ptr<Expression> right = right_expr->copy();
 
-    // 类型转换处理：如果左右表达式值的类型不同，需要进行隐式类型转换
-    if (left->value_type() != right->value_type()) {
+    // 类型转换处理：如果左右表达式值的类型不同，需要进行隐式类型转换。但是 IS NULL 和 IS NOT NULL
+    // 不需要类型转换，因为它们只检查 NULL 状态，确保左 value 保持原样以便在 comparisonexpr 中检查其是否是 NULL。
+    if (left->value_type() != right->value_type() && filter_unit->comp() != CompOp::IS_NULL && filter_unit->comp() != CompOp::IS_NOT_NULL) {
       // 计算隐式转换的代价，选择代价较小的一方进行转换
       auto left_to_right_cost = implicit_cast_cost(left->value_type(), right->value_type());
       auto right_to_left_cost = implicit_cast_cost(right->value_type(), left->value_type());
@@ -185,7 +243,6 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
         ExprType left_type = left->type();
         auto     cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
 
-        // 如果是常量表达式，尝试直接计算转换后的值
         if (left_type == ExprType::VALUE) {
           Value left_val;
           rc = cast_expr->try_get_value(left_val);
@@ -203,7 +260,6 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
         ExprType right_type = right->type();
         auto     cast_expr  = make_unique<CastExpr>(std::move(right), left->value_type());
 
-        // 如果是常量表达式，尝试直接计算转换后的值
         if (right_type == ExprType::VALUE) {
           Value right_val;
           rc = cast_expr->try_get_value(right_val);
@@ -231,16 +287,11 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
     cmp_exprs.emplace_back(cmp_expr);
   }
 
-  // 构建谓词逻辑算子
-  unique_ptr<PredicateLogicalOperator> predicate_oper;
+  // 构建联结表达式
   if (!cmp_exprs.empty()) {
-    // 使用 AND 连接所有比较表达式
-    unique_ptr<ConjunctionExpr> conjunction_expr(new ConjunctionExpr(ConjunctionExpr::Type::AND, cmp_exprs));
-    // 从联结表达式创建谓词逻辑算子
-    predicate_oper = unique_ptr<PredicateLogicalOperator>(new PredicateLogicalOperator(std::move(conjunction_expr)));
+    conjunction_expr = make_unique<ConjunctionExpr>(ConjunctionExpr::Type::AND, cmp_exprs);
   }
 
-  logical_operator = std::move(predicate_oper);
   return rc;
 }
 
@@ -357,6 +408,7 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
     } else if (expr->pos() != -1) {
       // do nothing
       // pos 为 -1,意味着没有绑定，那么该查询字段既不在 GROUP BY 中，也不是聚合函数，不符合 SQL 语法
+      // 虽然不允许出现未绑定列，但允许出现常量表达式等其他类型的表达式
     } else if (expr->type() == ExprType::FIELD) {
       found_unbound_column = true;
     }else {
@@ -381,11 +433,45 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
     collector(expression);
   }
 
+  // 新增：处理 HAVING 子句中的表达式
+  unique_ptr<ConjunctionExpr> having_conjunction_expr;
+  FilterStmt                    *having_filter_stmt = select_stmt->having_filter_stmt();
+
+  if (having_filter_stmt != nullptr) {
+    const vector<FilterUnit *> &having_units = having_filter_stmt->filter_units();
+
+    for (FilterUnit *filter_unit : having_units) {
+      // 获取左右表达式
+      unique_ptr<Expression> left_expr  = filter_unit->left()->copy();
+      unique_ptr<Expression> right_expr = filter_unit->right()->copy();
+
+      // 绑定 HAVING 表达式到 GROUP BY 或聚合函数
+      bind_group_by_expr(left_expr);
+      bind_group_by_expr(right_expr);
+
+      // 检查未绑定的列
+      find_unbound_column(left_expr);
+      find_unbound_column(right_expr);
+
+      // 收集 HAVING 中的聚合表达式
+      collector(left_expr);
+      collector(right_expr);
+    }
+    // 创建相应的 联结表达式
+    // 调用 create_conjunction_expr 来通过 filter_stmt 构建联结表达式
+    RC rc = create_conjunction_expr(having_filter_stmt, having_conjunction_expr);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create conjunction expression. rc=%s", strrc(rc));
+      return rc;
+    }
+  }
+
   if (group_by_expressions.empty() && aggregate_expressions.empty()) {
     // 既没有group by也没有聚合函数，不需要group by
     return RC::SUCCESS;
   }
 
+  // 只有在有聚合函数或者有group by语句的情况下，才会进行未绑定列的检查
   if (found_unbound_column) {
     LOG_WARN("column must appear in the GROUP BY clause or must be part of an aggregate function");
     return RC::INVALID_ARGUMENT;
@@ -393,8 +479,11 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
 
   // 如果只需要聚合，但是没有group by 语句，需要生成一个空的group by 语句
 
+  // 创建 GroupByLogicalOperator，传入 HAVING 表达式
   auto group_by_oper = make_unique<GroupByLogicalOperator>(std::move(group_by_expressions),
-                                                           std::move(aggregate_expressions));
+      std::move(aggregate_expressions),
+      std::move(having_conjunction_expr));  // 新增
+
   logical_operator = std::move(group_by_oper);
   return RC::SUCCESS;
 }
@@ -416,7 +505,7 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
   }
 
   // 3. 创建 Update 算子
-unique_ptr<LogicalOperator> update_op(new UpdateLogicalOperator(table, update_stmt->updated_field(), update_stmt->new_value()));
+  unique_ptr<LogicalOperator> update_op(new UpdateLogicalOperator(table, update_stmt->updated_field(), update_stmt->new_value()));
   
   if (predicate_oper) {
     predicate_oper->add_child(std::move(table_get_oper));

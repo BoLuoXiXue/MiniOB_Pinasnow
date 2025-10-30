@@ -376,6 +376,7 @@ RC RowRecordPageHandler::update_record(const RID &rid, const char *data)
     if (record_data == data) {
       // nothing to do
     } else {
+      // 直接将新的数据覆盖旧的数据
       memcpy(record_data, data, page_header_->record_real_size);
     }
 

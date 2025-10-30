@@ -570,7 +570,9 @@ public:
   int      value_length() const override;
 
   RC get_value(const Tuple &tuple, Value &value) const override;
-  RC get_column(Chunk &chunk, Column &column) override;
+  RC get_column(Chunk &chunk, Column &column) override{
+    return RC::UNIMPLEMENTED;
+  };
   RC try_get_value(Value &value) const override;
 
   Type func_type() const { return func_type_; }

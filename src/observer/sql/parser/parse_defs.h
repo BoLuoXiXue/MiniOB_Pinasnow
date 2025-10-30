@@ -51,6 +51,8 @@ enum CompOp
   LESS_THAN,    ///< "<"
   GREAT_EQUAL,  ///< ">="
   GREAT_THAN,   ///< ">"
+  IS_NULL,     ///< "IS NULL"
+  IS_NOT_NULL, ///< "IS NOT NULL"
   NO_OP
 };
 
@@ -110,6 +112,17 @@ struct JoinNode
 };
 
 /**
+ * @brief 表示一个 ORDER BY 节点
+ */
+struct OrderByNode
+{
+  unique_ptr<Expression> expr;    ///< 排序表达式
+  bool                   is_asc;  ///< 是否升序，true 为升序，false 为降序
+
+  OrderByNode() = default;
+};
+
+/**
  * @brief 描述一个select语句
  * @ingroup SQLParser
  * @details 一个正常的select语句描述起来比这个要复杂很多，这里做了简化。
@@ -126,6 +139,8 @@ struct SelectSqlNode
   vector<RelationWithAlias>                 relations;    ///< 查询的表
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
+  vector<ConditionSqlNode>                  having_conditions;  ///< HAVING 子句条件
+  vector<OrderByNode>                       order_by;           ///< ORDER BY 子句
 };
 
 /**
@@ -180,6 +195,7 @@ struct AttrInfoSqlNode
   AttrType type;    ///< Type of attribute
   string   name;    ///< Attribute name
   size_t   length;  ///< Length of attribute
+  bool     nullable = false;///< 是否可以为空
 };
 
 /**

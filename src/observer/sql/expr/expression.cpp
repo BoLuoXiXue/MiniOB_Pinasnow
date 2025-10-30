@@ -144,10 +144,32 @@ RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &re
 {
   RC  rc         = RC::SUCCESS;
 
-  // NULL 与任何值比较，结果均为 false
+  // 处理 IS NULL 和 IS NOT NULL 的情况
+  if (comp_ == IS_NULL) {
+    // IS NULL: 左边是 NULL 且右边也是 NULL 时返回 true
+    if (!right.is_null()) {
+      LOG_WARN("IS NULL operator requires NULL value on the right side");
+      return RC::INVALID_ARGUMENT;
+    }
+    result = left.is_null();
+    return RC::SUCCESS;
+  }
+
+  if (comp_ == IS_NOT_NULL) {
+    // IS NOT NULL: 左边非 NULL 且右边是 NULL 时返回 true
+    if (!right.is_null()) {
+      LOG_WARN("IS NOT NULL operator requires NULL value on the right side");
+      return RC::INVALID_ARGUMENT;
+    }
+    result = !left.is_null();
+    return RC::SUCCESS;
+  }
+
+  // 对于其他比较运算符(=, <, >, <=, >=, <>)
+  // 只要有一个操作数是 NULL，结果就是 false
   if (left.is_null() || right.is_null()) {
     result = false;
-    return rc;
+    return RC::SUCCESS;
   }
 
   int cmp_result = left.compare(right);
@@ -643,6 +665,22 @@ unique_ptr<Aggregator> AggregateExpr::create_aggregator() const
       aggregator = make_unique<SumAggregator>();
       break;
     }
+    case Type::COUNT: {
+      aggregator = make_unique<CountAggregator>();
+      break;
+    }
+    case Type::AVG: {
+      aggregator = make_unique<AvgAggregator>();
+      break;
+    }
+    case Type::MAX: {
+      aggregator = make_unique<MaxAggregator>();
+      break;
+    }
+    case Type::MIN: {
+      aggregator = make_unique<MinAggregator>();
+      break;
+    }
     default: {
       ASSERT(false, "unsupported aggregate type");
       break;
@@ -653,6 +691,7 @@ unique_ptr<Aggregator> AggregateExpr::create_aggregator() const
 
 RC AggregateExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  // 不使用 group by 逻辑算子创建时的 pos 机制，而是直接匹配 TupleCellSpec 从 Tuple 中获取值
   return tuple.find_cell(TupleCellSpec(name()), value);
 }
 

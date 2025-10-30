@@ -99,16 +99,15 @@ RC UpdatePhysicalOperator::next()
         return rc;
     }
 
-    rc = new_record.set_field(updated_field_->offset(), 
-                              updated_field_->len(), 
-                              new_value_.data(), 
-                              new_value_.length());
-                              
+    // 修改 set_field 方法以支持 NULL 值
+    rc = new_record.set_field(*updated_field_, new_value_, table_->table_meta().field_num());
+
     if (RC::SUCCESS != rc) {
       LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
       return rc;
     }
     
+    // 在最底层是通过 new_record 的 data 指针和 len 直接覆盖旧记录的内容的，所以只要 new_record 符合 NULL 要求即可
     rc = trx_->update_record(table_, old_record, new_record);
     if (RC::SUCCESS != rc) {
       LOG_WARN("Failed to update a record in transaction", "rid", rid.to_string().c_str(), "rc", strrc(rc));

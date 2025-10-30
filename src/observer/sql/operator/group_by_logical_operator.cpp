@@ -18,9 +18,11 @@ See the Mulan PSL v2 for more details. */
 
 using namespace std;
 
-GroupByLogicalOperator::GroupByLogicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs,
-                                               vector<Expression *> &&expressions)
-{
-  group_by_expressions_ = std::move(group_by_exprs);
-  aggregate_expressions_ = std::move(expressions);
-}
+GroupByLogicalOperator::GroupByLogicalOperator(
+    vector<unique_ptr<Expression>> &&group_by_exprs,
+    vector<Expression *> &&expressions,
+    unique_ptr<Expression> &&having_exprs)
+    : group_by_expressions_(std::move(group_by_exprs)),
+      aggregate_expressions_(std::move(expressions)),
+      having_expression_(std::move(having_exprs))
+{}

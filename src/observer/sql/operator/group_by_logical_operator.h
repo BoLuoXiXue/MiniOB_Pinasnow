@@ -19,7 +19,8 @@ See the Mulan PSL v2 for more details. */
 class GroupByLogicalOperator : public LogicalOperator
 {
 public:
-  GroupByLogicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions);
+  GroupByLogicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions,
+  unique_ptr<Expression> &&having_exprs = {});  // 新增：HAVING 表达式
 
   virtual ~GroupByLogicalOperator() = default;
 
@@ -28,8 +29,10 @@ public:
 
   auto &group_by_expressions() { return group_by_expressions_; }
   auto &aggregate_expressions() { return aggregate_expressions_; }
+  auto &having_expression() { return having_expression_; }  // 新增：获取 HAVING 表达式
 
 private:
   vector<unique_ptr<Expression>> group_by_expressions_;
   vector<Expression *>           aggregate_expressions_;  ///< 输出的表达式，可能包含聚合函数
+  unique_ptr<Expression>         having_expression_;      ///< 新增：HAVING 过滤条件，使用一个联结表达式表示
 };

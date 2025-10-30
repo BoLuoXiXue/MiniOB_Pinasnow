@@ -29,6 +29,11 @@ SelectStmt::~SelectStmt()
     delete filter_stmt_;
     filter_stmt_ = nullptr;
   }
+  // 删除 HAVING 子句的 FilterStmt
+  if (nullptr != having_filter_stmt_) {
+    delete having_filter_stmt_;
+    having_filter_stmt_ = nullptr;
+  }
 }
 
 RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
@@ -89,6 +94,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  // 注意这里并没有对 group by 表达式进行检查，目前的实现 group 
   // 对 group by 表达式进行绑定
   vector<unique_ptr<Expression>> group_by_expressions;
   for (unique_ptr<Expression> &expression : select_sql.group_by) {
@@ -99,7 +105,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
-  // 恢复使用 FilterStmt::create 的旧逻辑
+  // 创建 WHERE FilterStmt，这里没有做非空检查，若 conditions 为空，在 FilterStmt::create 中创建的 FilterStmt 不为空，但后续创建的 PredicateLogicalOperator 为空，会被跳过
   FilterStmt *filter_stmt = nullptr;
   // 注意：select 可能涉及多表，default_table 设为 tables 的第一个
   Table *default_table = tables.empty() ? nullptr : tables[0];
@@ -114,6 +120,67 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     return rc;
   }
 
+  // 新增：处理 HAVING 子句
+  FilterStmt *having_filter_stmt = nullptr;
+  // 和 WHERE 的处理相同，这里也不做非空检查，Having 子句的检查在创建 group by 逻辑算子时处理
+  // if (!select_sql.having_conditions.empty()) {
+  rc = FilterStmt::create(db,
+      default_table,
+      &table_map,
+      select_sql.having_conditions.data(),
+      static_cast<int>(select_sql.having_conditions.size()),
+      having_filter_stmt);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("cannot construct filter stmt for HAVING clause");
+    // 释放已创建的资源
+    if( filter_stmt != nullptr) {
+      delete filter_stmt;
+    }
+    return rc;
+  }
+
+    // 新增：绑定 ORDER BY 表达式
+  vector<OrderByNode> bound_order_by;
+  for (OrderByNode &order_by_node : select_sql.order_by) {
+    // 创建临时变量存储绑定后的表达式
+    vector<unique_ptr<Expression>> temp_bound_expressions;
+    
+    // 绑定 ORDER BY 中的表达式
+    RC rc = expression_binder.bind_expression(order_by_node.expr, temp_bound_expressions);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to bind order by expression. rc=%s", strrc(rc));
+      // 释放已创建的资源
+      if (filter_stmt != nullptr) {
+        delete filter_stmt;
+      }
+      if (having_filter_stmt != nullptr) {
+        delete having_filter_stmt;
+      }
+      return rc;
+    }
+
+    // 确保每个 ORDER BY Node 绑定后只有一个表达式 
+    if (temp_bound_expressions.size() != 1) {
+      LOG_WARN("order by expression should bind to exactly one expression, but got %d", 
+               temp_bound_expressions.size());
+      if (filter_stmt != nullptr) {
+        delete filter_stmt;
+      }
+      if (having_filter_stmt != nullptr) {
+        delete having_filter_stmt;
+      }
+      return RC::INVALID_ARGUMENT;
+    }
+
+    // 构造新的 OrderByNode
+    OrderByNode bound_node;
+    bound_node.expr   = std::move(temp_bound_expressions[0]);
+    bound_node.is_asc = order_by_node.is_asc;
+
+    bound_order_by.emplace_back(std::move(bound_node));
+  }
+
+
   // everything alright
   SelectStmt *select_stmt = new SelectStmt();
 
@@ -121,6 +188,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
   select_stmt->group_by_.swap(group_by_expressions);
+  select_stmt->order_by_.swap(bound_order_by);  // 新增：设置 ORDER BY
   stmt                      = select_stmt;
   return RC::SUCCESS;
 }

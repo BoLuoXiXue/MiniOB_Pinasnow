@@ -25,7 +25,7 @@ See the Mulan PSL v2 for more details. */
 class GroupByPhysicalOperator : public PhysicalOperator
 {
 public:
-  GroupByPhysicalOperator(vector<Expression *> &&expressions);
+  GroupByPhysicalOperator(vector<Expression *> &&expressions, unique_ptr<Expression> &&having_expression);
   virtual ~GroupByPhysicalOperator() = default;
 
 protected:
@@ -52,7 +52,12 @@ protected:
   /// @brief 所有tuple聚合结束后，运算最终结果
   RC evaluate(GroupValueType &group_value);
 
+  // 新增：评估 HAVING 条件
+  RC filter(const Tuple &tuple, bool &result);
+
 protected:
+// 传入的聚合表达式用于提供 tuplespec 以及创建累加器
   vector<Expression *> aggregate_expressions_;  /// 聚合表达式
   vector<Expression *> value_expressions_;      /// 计算聚合时的表达式
+  unique_ptr<Expression> having_expression_;   /// HAVING创建的联结表达式
 };

@@ -38,6 +38,7 @@ public:
     }
 
     const ExprPointerType &expression = expressions_[index];
+    // 最终调用相应的表达式的 get_value 方法获取值，而 field_expr 这种表达式的 get_value 是使用 tuple 的 find_cell 方法获取值的，需要 tuple 中含有 cellspec 信息
     return get_value(expression, cell);
   }
 

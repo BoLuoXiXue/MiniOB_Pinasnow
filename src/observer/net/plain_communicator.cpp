@@ -287,6 +287,7 @@ RC PlainCommunicator::write_tuple_result(SqlResult *sql_result)
   while (RC::SUCCESS == (rc = sql_result->next_tuple(tuple))) {
     assert(tuple != nullptr);
 
+    // tuple 的 cell 并不和记录字段一一对应，而是和 TupleSchema 中的列一一对应
     int cell_num = tuple->cell_num();
     for (int i = 0; i < cell_num; i++) {
       if (i != 0) {

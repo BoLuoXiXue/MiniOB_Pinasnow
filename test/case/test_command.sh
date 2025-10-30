@@ -22,6 +22,6 @@
 python3 miniob_test.py \
   --compile-rebuild \
   --compile-make-args="-j6" \
-  --test-cases=primary-expression \
+  --test-cases=primary-null \
   -d \
   --report-only 

@@ -141,6 +141,12 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         LENGTH
         ROUND
         DATE_FORMAT
+        NULL_T
+        IS
+        NOT
+        HAVING
+        ORDER
+        ASC
 
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
 // Plain Old Data（POD），即“纯老式数据”，指的是符合C语言风格的简单数据结构类型，在内存中的布局是连续且可预测的，类似于C语言中的结构体（struct）或联合体（union），没有 C++ 引入的各种复杂特性
@@ -160,9 +166,11 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
   vector<ConditionSqlNode> *                 condition_list;
   vector<RelAttrSqlNode> *                   rel_attr_list;
   vector<JoinNode> *                           relation_list;
+  vector<OrderByNode> *                        order_by_list;
   vector<string> *                           key_list;
   char *                                     cstring;
   JoinNode *                                join_node;
+  OrderByNode *                              order_by_node;
   RelationWithAlias *                       relation_with_alias;
   int                                        number;
   float                                      floats;
@@ -178,8 +186,10 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %destructor { delete $$; } <condition_list>
 // %destructor { delete $$; } <rel_attr_list>
 %destructor { delete $$; } <relation_list>
+%destructor { delete $$; } <order_by_list>
 // 不需要 cstring 的 %destructor ，因为 cstring 是直接指向 lexer 分配的 char*，在 sql_parse 函数中统一释放
 %destructor { delete $$; } <join_node>
+%destructor { delete $$; } <order_by_node>
 %destructor { delete $$; } <relation_with_alias>
 %destructor { delete $$; } <key_list>
 
@@ -195,8 +205,16 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <value>               value
 %type <value>               unsigned_value 
 %type <number>              number
+// null 新增: opt_null_def
+%type <number>              opt_null_def
 %type <cstring>             relation
+// alias、join-tables 新增: join_node、 relation_with_alias
 %type <join_node>           join_node
+// order by 新增: order_by、 order_by_list, order_by_item、 opt_order_direction
+%type <order_by_list>       order_by
+%type <order_by_list>       order_by_list
+%type <order_by_node>       order_by_item
+%type <number>              opt_order_direction
 %type <relation_with_alias> relation_with_alias
 %type <comp>                comp_op
 %type <rel_attr>            rel_attr
@@ -211,10 +229,14 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <relation_list>       rel_list
 %type <expression>          expression
 %type <expression>          aggregate_expression
+// function 新增: function_expression
 %type <expression>          function_expression
+// alias 新增： expression_with_alias
 %type <expression>          expression_with_alias
 %type <expression_list>     expression_list
 %type <expression_list>     group_by
+// having 新增: having
+%type <condition_list>      having
 %type <cstring>             fields_terminated_by
 %type <cstring>             enclosed_by
 %type <sql_node>            calc_stmt
@@ -396,21 +418,39 @@ attr_def_list:
       delete $3;
     }
     ;
+
+// 新增: opt_null_def 规则
+opt_null_def:
+    /* empty */
+    {
+      $$ = 0; // 默认为 0 (false)，即不允许为 NULL，这是22年题目的要求
+    }
+    | NULL_T
+    {
+      $$ = 1; // 显式声明 NULL，$$ = 1 (true)
+    }
+    | NOT NULL_T
+    {
+      $$ = 0; // 声明 NOT NULL，$$ = 0 (false)
+    }
+    ;
     
 attr_def:
-    ID type LBRACE number RBRACE 
+    ID type LBRACE number RBRACE opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = $4;
+      $$->nullable = $6;
     }
-    | ID type
+    | ID type opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = 4;
+      $$->nullable = $3;
     }
     ;
 number:
@@ -499,6 +539,11 @@ value:
       $$ = new Value(tmp);
       free(tmp);
     }
+    | NULL_T {
+      $$ = new Value();
+      $$->set_null();
+      @$ = @1;
+    }
     ;
 
 // 仅包含无符号字面量，供 expression 使用，避免和 value 中的负数规则冲突
@@ -515,6 +560,11 @@ unsigned_value:
       char *tmp = common::substr($1,1,strlen($1)-2);
       $$ = new Value(tmp);
       free(tmp);
+    }
+  | NULL_T {
+      $$ = new Value();
+      $$->set_null();
+      @$ = @1;
     }
   ;
 
@@ -554,7 +604,7 @@ update_stmt:      /*  update 语句的语法解析树*/
     }
     ;
 select_stmt:        /*  select 语句的语法解析树*/
-    SELECT expression_list FROM rel_list where group_by
+    SELECT expression_list FROM rel_list where group_by having order_by
     {
       $$ = new ParsedSqlNode(SCF_SELECT);
       if ($2 != nullptr) {
@@ -564,31 +614,46 @@ select_stmt:        /*  select 语句的语法解析树*/
 
       // $4 若有连接条件，则需要和 $5 一起传入 selection.conditions 中
       if ($4 != nullptr) {
-        for (const JoinNode &join_node : *$4) {
-          $$->selection.relations.push_back(join_node->left_relation);
-          if (!join_node->is_right_null) {
-            $$->selection.relations.push_back(join_node->right_relation);
+        for (JoinNode &join_node : *$4) {
+          $$->selection.relations.push_back(join_node.left_relation);
+          if (!join_node.is_right_null) {
+            $$->selection.relations.push_back(join_node.right_relation);
+          }
+          // 将连接条件添加到 conditions 中（需要移动）
+          if (!join_node.conditions.empty()) {
+            $$->selection.conditions.insert($$->selection.conditions.end(), 
+                std::make_move_iterator(join_node.conditions.begin()), 
+                std::make_move_iterator(join_node.conditions.end()));
           }
         }
         // $$->selection.relations.swap(*$4);
-        if( $4-> conditions.empty() ) {
-          delete $4;
-          $4 = nullptr;
-        }
+        delete $4;
       }
 
       if ($5 != nullptr) {
-        $$->selection.conditions.swap(*$5);
-        if( $4 != nullptr) {
-          $$->selection.conditions.insert($$->selection.conditions.end(), $4->conditions.begin(), $4->conditions.end());
-          delete $4;
-        }
+        // 将 where 条件添加到 conditions 中，因为 selection.conditions 已经包含了连接条件，不能直接 swap
+        // $$->selection.conditions.swap(*$5);
+        $$->selection.conditions.insert($$->selection.conditions.end(),
+        std::make_move_iterator($5->begin()),
+        std::make_move_iterator($5->end()));
         delete $5;
       }
 
       if ($6 != nullptr) {
         $$->selection.group_by.swap(*$6);
         delete $6;
+      }
+
+      // 处理 HAVING 子句
+      if ($7 != nullptr) {
+        $$->selection.having_conditions.swap(*$7);
+        delete $7;
+      }
+
+      // 处理 ORDER BY 子句
+      if ($8 != nullptr) {
+        $$->selection.order_by.swap(*$8);
+        delete $8;
       }
     }
     // 无表查询语句，比如 SELECT 1+1 等
@@ -640,6 +705,7 @@ expression_list:
       $$->emplace($$->begin(), $1);
     }
     ;
+    // 认为 is/is not null 不会出现在字段中，而只会出现在条件表达式中，所以放在 condition 中处理，而不是 expression 中
 expression:
     expression '+' expression {
       $$ = create_arithmetic_expression(ArithmeticExpr::Type::ADD, $1, $3, sql_string, &@$);
@@ -677,10 +743,10 @@ expression:
       $$->set_name(token_name(sql_string, &@$));
       delete $1;
     }
-    | aggregate_expression {
+    | function_expression {
       $$ = $1;
     }
-    | function_expression {
+    | aggregate_expression {
       $$ = $1;
     }
     ;
@@ -694,7 +760,7 @@ aggregate_expression:
 function_expression:
     // 新增对 LENGTH、ROUND、DATE_FORMAT 函数的支持
     // 注意函数参数可以是任意表达式，只要其结果类型符合函数要求即可
-    | LENGTH LBRACE expression RBRACE {
+    LENGTH LBRACE expression RBRACE {
       $$ = create_function_expression(FunctionExpr::Type::LENGTH, $3, nullptr, sql_string, &@$);
     }
     // ROUND 函数可以有一个或两个参数，第二个参数默认是 0
@@ -760,17 +826,19 @@ join_node:
       $$ = new JoinNode();
       $$->left_relation = *$1;
       $$->right_relation = *$4;
-      $$->conditions = *$6;
+      if ($6 != nullptr) {
+        $$->conditions.swap(*$6);
+        delete $6;
+      }
       delete $1;
       delete $4;
-      delete $6;
     }
     ;
 
 rel_list:
     join_node {
       $$ = new vector<JoinNode>();
-      $$->push_back(*$1);
+      $$->emplace_back(std::move(*$1)); // join_node 包含 unique_ptr 成员变量，无法拷贝只能移动，所以这里使用 std::move
       delete $1;
     }
     | join_node COMMA rel_list {
@@ -780,7 +848,8 @@ rel_list:
         $$ = new vector<JoinNode>();
       }
 
-      $$->insert($$->begin(), *$1);
+      // insert 的移动版本
+      $$->insert($$->begin(), std::move(*$1));
       delete $1;
     }
     ;
@@ -811,8 +880,10 @@ condition_list:
       delete $1;
     }
     ;
+
 condition:
-        expression comp_op expression
+// 注意可能出现 comp_op 是 IS 或 IS NOT 时，右侧不是 NULL 的情况，这时在 comparisonexpr 中报错处理。当前的实现，如果右侧表达式输入内容不是 NULL，但运算结果是 NULL（比如除0），也是可以的。
+    expression comp_op expression
     {
       $$ = new ConditionSqlNode;
       $$->comp = $2;
@@ -830,6 +901,8 @@ comp_op:
     | LE { $$ = LESS_EQUAL; }
     | GE { $$ = GREAT_EQUAL; }
     | NE { $$ = NOT_EQUAL; }
+    | IS { $$ = IS_NULL; }
+    | IS NOT { $$ = IS_NOT_NULL; }
     ;
 
 // your code here
@@ -843,6 +916,71 @@ group_by:
       // group by 的表达式范围与select查询值的表达式范围是不同的，比如group by不支持 *
       // 但是这里没有处理。
       $$ = $3;
+    }
+    ;
+// 添加 having 子句支持
+having:
+    /* empty */
+    {
+      $$ = nullptr;
+    }
+    | HAVING condition_list
+    {
+      // HAVING 子句的条件列表，通常包含聚合函数
+      $$ = $2;
+    }
+    ;
+order_by:
+    /* empty */
+    {
+      $$ = nullptr;
+    }
+    | ORDER BY order_by_list
+    {
+      $$ = $3;
+    }
+    ;
+
+order_by_list:
+    order_by_item
+    {
+      $$ = new vector<OrderByNode>;
+      $$->emplace_back(std::move(*$1));
+      delete $1;
+    }
+    | order_by_item COMMA order_by_list
+    {
+      if ($3 != nullptr) {
+        $$ = $3;
+      } else {
+        $$ = new vector<OrderByNode>;
+      }
+      $$->emplace($$->begin(), std::move(*$1));
+      delete $1;
+    }
+    ;
+
+order_by_item:
+    expression opt_order_direction
+    {
+      $$ = new OrderByNode;
+      $$->expr = unique_ptr<Expression>($1);
+      $$->is_asc = ($2 == 1);  // 1 表示 ASC，0 表示 DESC
+    }
+    ;
+
+opt_order_direction:
+    /* empty */
+    {
+      $$ = 1;  // 默认升序
+    }
+    | ASC
+    {
+      $$ = 1;  // 升序
+    }
+    | DESC
+    {
+      $$ = 0;  // 降序
     }
     ;
 load_data_stmt:

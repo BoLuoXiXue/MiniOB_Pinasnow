@@ -20,14 +20,15 @@ See the Mulan PSL v2 for more details. */
 using namespace std;
 using namespace common;
 
-ScalarGroupByPhysicalOperator::ScalarGroupByPhysicalOperator(vector<Expression *> &&expressions)
-    : GroupByPhysicalOperator(std::move(expressions))
+ScalarGroupByPhysicalOperator::ScalarGroupByPhysicalOperator(vector<Expression *> &&expressions, unique_ptr<Expression> &&having_expression)
+    : GroupByPhysicalOperator(std::move(expressions), std::move(having_expression))
 {}
 
 RC ScalarGroupByPhysicalOperator::open(Trx *trx)
 {
   ASSERT(children_.size() == 1, "group by operator only support one child, but got %d", children_.size());
 
+  // 先 open 子算子
   PhysicalOperator &child = *children_[0];
   RC                rc    = child.open(trx);
   if (OB_FAIL(rc)) {
@@ -35,9 +36,11 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
     return rc;
   }
 
+  // 基类 GroupByPhysicalOperator 中的 value_expressions_ 的作用就是构造 ExpressionTuple 来从子算子中获取需要聚合的值
   ExpressionTuple<Expression *> group_value_expression_tuple(value_expressions_);
 
-  ValueListTuple group_by_evaluated_tuple;
+  // 没有使用的变量，可能是历史遗留代码
+  // ValueListTuple group_by_evaluated_tuple;
 
   while (OB_SUCC(rc = child.next())) {
     Tuple *child_tuple = child.current_tuple();
@@ -49,7 +52,7 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
     // 计算需要做聚合的值
     group_value_expression_tuple.set_tuple(child_tuple);
 
-    // 计算聚合值
+    // 第一次需要初始化 GroupValue
     if (group_value_ == nullptr) {
       AggregatorList aggregator_list;
       create_aggregator_list(aggregator_list);
@@ -61,6 +64,7 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
         return rc;
       }
 
+      // composite tuple 的第一个 tuple 保存第一次子表达式计算结果值，如果查询列中包含 group by 列，则其结果可以从中获得，如果存在未与group by列绑定的字段，那么或许可以使用这个结果值来表示其值，当然，目前的实现这种情况会直接报错;第二个 tuple 保存聚合结果
       CompositeTuple composite_tuple;
       composite_tuple.add_tuple(make_unique<ValueListTuple>(std::move(child_tuple_to_value)));
       group_value_ = make_unique<GroupValueType>(std::move(aggregator_list), std::move(composite_tuple));
@@ -93,7 +97,22 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
 
 RC ScalarGroupByPhysicalOperator::next()
 {
+  // 调用一次 open 后就已经完成了所有的聚合计算，调用一次 next 即标识已经将所有的结果输出完毕，所以这里直接返回终止符即可
   if (group_value_ == nullptr || emitted_) {
+    return RC::RECORD_EOF;
+  }
+
+  // 应用 HAVING 过滤
+  bool having_result = true;
+  RC   rc            = filter(get<1>(*group_value_), having_result);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to evaluate HAVING condition. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 如果不满足 HAVING 条件，返回 EOF（因为只有一个分组）
+  if (!having_result) {
+    emitted_ = true;
     return RC::RECORD_EOF;
   }
 

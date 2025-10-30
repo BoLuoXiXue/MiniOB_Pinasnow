@@ -400,7 +400,7 @@ RC check_aggregate_expression(AggregateExpr &expression)
     case AggregateExpr::Type::COUNT:
     case AggregateExpr::Type::MAX:
     case AggregateExpr::Type::MIN: {
-      // 任何类型都支持
+      // 任何类型都支持，包括字符串、日期等
     } break;
   }
 
@@ -430,6 +430,7 @@ RC ExpressionBinder::bind_aggregate_expression(
   auto                unbound_aggregate_expr = static_cast<UnboundAggregateExpr *>(expr.get());
   const char         *aggregate_name         = unbound_aggregate_expr->aggregate_name();
   AggregateExpr::Type aggregate_type;
+  // 首先将聚合函数名称转换为聚合类型枚举值，不匹配的话报错
   RC                  rc = AggregateExpr::type_from_string(aggregate_name, aggregate_type);
   if (OB_FAIL(rc)) {
     LOG_WARN("invalid aggregate name: %s", aggregate_name);
@@ -439,6 +440,7 @@ RC ExpressionBinder::bind_aggregate_expression(
   unique_ptr<Expression>        &child_expr = unbound_aggregate_expr->child();
   vector<unique_ptr<Expression>> child_bound_expressions;
 
+  // 特殊处理 COUNT(*) 的情况，将其转换为 COUNT(1)。COUNT(*) 表示统计行数，不会收到 NULL 的影响，COUNT（常量表达式）应当和 COUNT(*) 行为一致
   if (child_expr->type() == ExprType::STAR && aggregate_type == AggregateExpr::Type::COUNT) {
     ValueExpr *value_expr = new ValueExpr(Value(1));
     child_expr.reset(value_expr);
@@ -460,6 +462,7 @@ RC ExpressionBinder::bind_aggregate_expression(
 
   auto aggregate_expr = make_unique<AggregateExpr>(aggregate_type, std::move(child_expr));
   aggregate_expr->set_name(unbound_aggregate_expr->name());
+  // 检查聚合表达式是否合法
   rc = check_aggregate_expression(*aggregate_expr);
   if (OB_FAIL(rc)) {
     return rc;

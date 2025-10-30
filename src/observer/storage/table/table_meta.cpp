@@ -62,7 +62,11 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
 
   RC rc = RC::SUCCESS;
 
-  int field_offset  = 0;
+  // 计算空值位图所需的字节数
+  int user_field_count = static_cast<int>(attributes.size());
+  int null_bitmap_size = (user_field_count + 7) / 8;  // 向上取整
+
+  int field_offset = null_bitmap_size;  // 空值位图在记录的最开始
 
   // 初始化系统隐藏列（目前包括事务相关字段），将其放在字段列表的最前面
   int trx_field_num = 0;
@@ -71,8 +75,9 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
 
     fields_.resize(attributes.size() + trx_fields->size());
     for (size_t i = 0; i < trx_fields->size(); i++) {
+      // 需要注意的是 mvcc 事务模式下，trx_fields 中有两个字段，其 field_id 分别为 -1 和 -2
       const FieldMeta &field_meta = (*trx_fields)[i];
-      fields_[i] = FieldMeta(field_meta.name(), field_meta.type(), field_offset, field_meta.len(), false /*visible*/, field_meta.field_id());
+      fields_[i] = FieldMeta(field_meta.name(), field_meta.type(), field_offset, field_meta.len(), false /*visible*/, field_meta.field_id(), false /*nullable*/);
       field_offset += field_meta.len();
     }
 
@@ -86,8 +91,9 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
     const AttrInfoSqlNode &attr_info = attributes[i];
     // `i` is the col_id of fields[i]
     // 将 AttrInfoSqlNode 中的信息存储到 FieldMeta 中
+    // 注意原来这里 field_id 是从 0 开始的，没有考虑隐藏列，正好空值位图不需要考虑隐藏列的问题，所以可以直接使用 i 作为 field_id，设置空值位图时直接使用 field_id 即可
     rc = fields_[i + trx_field_num].init(
-      attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i);
+      attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i, attr_info.nullable); // 传递 nullable 参数
     if (OB_FAIL(rc)) {
       LOG_ERROR("Failed to init field meta. table name=%s, field name: %s", name, attr_info.name.c_str());
       return rc;
@@ -97,6 +103,7 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
   }
 
   primary_keys_ = primary_keys;
+  // 这里设置最终的记录大小，已经包含了空值位图和所有字段
   record_size_ = field_offset;
 
   table_id_ = table_id;

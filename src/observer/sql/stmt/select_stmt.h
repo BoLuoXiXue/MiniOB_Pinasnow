@@ -50,13 +50,22 @@ public:
 
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
+  // 新增：获取 HAVING 子句的 FilterStmt
+  FilterStmt *having_filter_stmt() { return having_filter_stmt_; }
+  // 新增：获取 ORDER BY 子句
+  vector<OrderByNode> &order_by() { return order_by_; }
 
 private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
   
-  // 3. 恢复 filter_stmt_ 成员
   FilterStmt *filter_stmt_ = nullptr;
   
   vector<unique_ptr<Expression>> group_by_;
+
+  // 新增：存储 HAVING 子句的过滤条件
+  FilterStmt *having_filter_stmt_ = nullptr;
+
+  // 新增：存储 ORDER BY 子句
+  vector<OrderByNode> order_by_;
 };

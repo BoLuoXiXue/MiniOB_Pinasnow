@@ -21,8 +21,8 @@ using namespace std;
 using namespace common;
 
 HashGroupByPhysicalOperator::HashGroupByPhysicalOperator(
-    vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions)
-    : GroupByPhysicalOperator(std::move(expressions)), group_by_exprs_(std::move(group_by_exprs))
+    vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions, unique_ptr<Expression> &&having_expression)
+    : GroupByPhysicalOperator(std::move(expressions), std::move(having_expression)), group_by_exprs_(std::move(group_by_exprs))
 {
 }
 
@@ -30,6 +30,7 @@ RC HashGroupByPhysicalOperator::open(Trx *trx)
 {
   ASSERT(children_.size() == 1, "group by operator only support one child, but got %d", children_.size());
 
+  // 首先打开子算子
   PhysicalOperator &child = *children_[0];
   RC                rc    = child.open(trx);
   if (OB_FAIL(rc)) {
@@ -37,9 +38,11 @@ RC HashGroupByPhysicalOperator::open(Trx *trx)
     return rc;
   }
 
+  // 用于计算聚合值的表达式元组
   ExpressionTuple<Expression *> group_value_expression_tuple(value_expressions_);
 
-  ValueListTuple group_by_evaluated_tuple;
+  // 未使用变量，可能是遗留代码
+  // ValueListTuple group_by_evaluated_tuple;
 
   while (OB_SUCC(rc = child.next())) {
     Tuple *child_tuple = child.current_tuple();
@@ -87,6 +90,7 @@ RC HashGroupByPhysicalOperator::open(Trx *trx)
     }
   }
 
+  // 设置 current_group_ 指向第一个 group，所以第一次调用 next() 时不需要移动 current_group_
   current_group_ = groups_.begin();
   first_emited_  = false;
   return rc;
@@ -103,11 +107,29 @@ RC HashGroupByPhysicalOperator::next()
   } else {
     first_emited_ = true;
   }
-  if (current_group_ == groups_.end()) {
-    return RC::RECORD_EOF;
+  // 循环查找满足 HAVING 条件的分组
+  while (current_group_ != groups_.end()) {
+    GroupValueType &group_value = get<1>(*current_group_);
+
+    // 应用 HAVING 过滤
+    bool having_result = true;
+    RC   rc            = filter(get<1>(group_value), having_result);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to evaluate HAVING condition. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // 如果满足 HAVING 条件，返回该分组
+    if (having_result) {
+      return RC::SUCCESS;
+    }
+
+    // 否则继续下一个分组
+    ++current_group_;
   }
 
-  return RC::SUCCESS;
+  // 所有分组都遍历完毕
+  return RC::RECORD_EOF;
 }
 
 RC HashGroupByPhysicalOperator::close()
@@ -119,6 +141,7 @@ RC HashGroupByPhysicalOperator::close()
 
 Tuple *HashGroupByPhysicalOperator::current_tuple()
 {
+  // 只是 get<1> , 0 没有，如果查询字段中包含 group by 字段，就从 GroupValueType 中 CompositeTuple 的第一个 ValueListTuple 获取
   if (current_group_ != groups_.end()) {
     GroupValueType &group_value = get<1>(*current_group_);
     return &get<1>(group_value);
@@ -132,6 +155,7 @@ RC HashGroupByPhysicalOperator::find_group(const Tuple &child_tuple, GroupType *
 
   RC rc = RC::SUCCESS;
 
+  // 计算 GROUP BY 表达式的值
   ExpressionTuple<unique_ptr<Expression>> group_by_expression_tuple(group_by_exprs_);
   ValueListTuple                          group_by_evaluated_tuple;
   group_by_expression_tuple.set_tuple(&child_tuple);
@@ -142,6 +166,7 @@ RC HashGroupByPhysicalOperator::find_group(const Tuple &child_tuple, GroupType *
   }
 
   // 找到对应的group
+  // 线性查找，可以考虑用哈希表优化
   for (GroupType &group : groups_) {
     int compare_result = 0;
     rc                 = group_by_evaluated_tuple.compare(get<0>(group), compare_result);
@@ -168,6 +193,7 @@ RC HashGroupByPhysicalOperator::find_group(const Tuple &child_tuple, GroupType *
       return rc;
     }
 
+    // 创建 CompositeTuple 存储保存原始数据和聚合结果，与 scalar_group_by_physical_operator 保持一致
     CompositeTuple composite_tuple;
     composite_tuple.add_tuple(make_unique<ValueListTuple>(std::move(child_tuple_to_value)));
     groups_.emplace_back(std::move(group_by_evaluated_tuple), 
