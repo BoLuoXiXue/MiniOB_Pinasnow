@@ -209,6 +209,11 @@ RC Table::visit_record(const RID &rid, function<bool(Record &)> visitor)
   return engine_->visit_record(rid, visitor);
 }
 
+RC Table::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+  return engine_->update_record(old_record, new_record, trx);
+}
+
 RC Table::insert_record_with_trx(Record &record, Trx *trx)
 {
   return engine_->insert_record_with_trx(record, trx);
@@ -221,11 +226,6 @@ RC Table::delete_record_with_trx(const Record &record, Trx *trx)
 RC Table::update_record_with_trx(const Record &old_record, const Record &new_record, Trx* trx)
 {
   return engine_->update_record_with_trx(old_record, new_record, trx);
-}
-
-RC Table::update_record_inplace(const Record &record)
-{
-  return engine_->update_record_inplace(record);
 }
 
 RC Table::get_record(const RID &rid, Record &record)
@@ -421,12 +421,4 @@ RC Table::drop_physical_files()
   }
   
   return rc;
-}
-
-RC Table::delete_all_index_entries(const Record &record)
-{
-  if (engine_) {
-    return engine_->delete_all_index_entries(record);
-  }
-  return RC::UNSUPPORTED; // Or some other appropriate error
 }

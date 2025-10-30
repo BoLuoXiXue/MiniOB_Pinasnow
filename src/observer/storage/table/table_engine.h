@@ -43,6 +43,7 @@ public:
   virtual RC insert_record(Record &record)                                                        = 0;
   virtual RC insert_chunk(const Chunk &chunk)                                                     = 0;
   virtual RC delete_record(const Record &record)                                                  = 0;
+  virtual RC update_record(const Record &old_record, Record &new_record, Trx *trx)                = 0;
   virtual RC insert_record_with_trx(Record &record, Trx *trx)                                     = 0;
   virtual RC delete_record_with_trx(const Record &record, Trx *trx)                               = 0;
   virtual RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx) = 0;
@@ -73,7 +74,6 @@ public:
    * @brief 删除此存储引擎管理的所有物理文件（例如数据、索引文件）
    */
   virtual RC     drop_physical_files()                                                       = 0;
-  virtual RC     delete_all_index_entries(const Record &record) { return RC::UNSUPPORTED; }
 
 protected:
   TableMeta *table_meta_ = nullptr;

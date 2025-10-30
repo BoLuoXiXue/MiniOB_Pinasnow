@@ -41,22 +41,6 @@ RC LsmTableEngine::get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWri
   return rc;
 }
 
-RC LsmTableEngine::update_record_inplace(const Record &record)
-{
-  // 对于 LSM-Tree 引擎，“原地更新”的实现方式是使用相同的键（key）
-  // 写入一个新的值。这个新版本的数据在读取时会覆盖旧版本。
-  // 我们假设 LsmRecordScanner 在读取记录时已经将 LSM-key 填充到了 record.key() 中。
-  const string &lsm_key = record.key();
-  if (lsm_key.empty()) {
-    // 如果记录没有 key，说明上游逻辑存在错误，因为被更新的记录必须有 key。
-    LOG_WARN("LSM update failed: record being updated has no key.");
-    return RC::INVALID_ARGUMENT;
-  }
-
-  // 调用 lsm->put()，用新记录的数据覆盖旧键的值。
-  return lsm_->put(string_view(lsm_key), string_view(record.data(), record.len()));
-}
-
 RC LsmTableEngine::open()
 {
   return RC::UNIMPLEMENTED;
@@ -73,4 +57,12 @@ RC LsmTableEngine::drop_physical_files()
   // TODO: Implement key-value deletion logic from the shared ObLsm instance if needed.
   
   return RC::SUCCESS;
+}
+
+RC LsmTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
+{
+  // TODO: 将来需要为 LSM 存储引擎实现真正的更新逻辑。
+  // 目前，我们只返回 UNSUPPORTED 以便项目能够成功编译。
+  LOG_WARN("Update operation for LSM-Tree engine is not yet implemented.");
+  return RC::UNSUPPORTED;
 }
