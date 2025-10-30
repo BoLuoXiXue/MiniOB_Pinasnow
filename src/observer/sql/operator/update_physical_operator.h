@@ -5,6 +5,7 @@
 #include "storage/field/field_meta.h"
 #include "common/value.h"
 #include "common/lang/vector.h"
+#include "sql/stmt/update_stmt.h"
 
 /**
  * @brief 物理更新算子
@@ -13,7 +14,12 @@
 class UpdatePhysicalOperator : public PhysicalOperator
 {
 public:
+  // 旧构造函数：单字段更新（保留向后兼容）
   UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value);
+  
+  // 新构造函数：多字段更新
+  UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> fields);
+  
   ~UpdatePhysicalOperator() = default;
 
   PhysicalOperatorType type() const override { return PhysicalOperatorType::UPDATE; }
@@ -25,10 +31,9 @@ public:
 
 private:
   Table *table_;
-  const FieldMeta *updated_field_;
-  Value new_value_;
+  std::vector<UpdateFieldInfo> update_fields_;  ///< 更新的字段列表
   Trx *trx_ = nullptr;
   int updated_rows_ = 0;
-  std::vector<RID> target_rids_; // 新增：用于物化所有待更新记录的RID
-  bool executed_ = false;       // 新增：确保批处理逻辑只执行一次
+  std::vector<RID> target_rids_; ///< 用于物化所有待更新记录的RID
+  bool executed_ = false;       ///< 确保批处理逻辑只执行一次
 };

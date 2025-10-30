@@ -10,10 +10,19 @@
 #include <cstring>
 #include <string>
 
+// 旧构造函数：单字段更新（向后兼容）
 UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
-    : table_(table),
-      updated_field_(field),
-      new_value_(std::move(value))
+    : table_(table)
+{
+  UpdateFieldInfo info;
+  info.field = field;
+  info.value = std::move(value);
+  update_fields_.push_back(std::move(info));
+}
+
+// 新构造函数：多字段更新
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> fields)
+    : table_(table), update_fields_(std::move(fields))
 {}
 
 RC UpdatePhysicalOperator::open(Trx *trx)
@@ -31,19 +40,12 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     return RC::INTERNAL;
   }
 
-  // 【重要变更】：移除 set_read_write_mode 调用。
-  // 在新模式下，第一阶段的扫描是纯只读操作，用于收集RID。
-  // 我们不再需要提前请求写锁。
-  
   return children_.front()->open(trx);
 }
 
 RC UpdatePhysicalOperator::close()
 {
-  // 子算子已经在 next() 方法中被关闭，这里不再需要调用
-  // children_.front()->close()。
   LOG_INFO("Update completed", "updated_rows", updated_rows_);
-  // 直接返回成功即可
   return RC::SUCCESS;
 }
 
@@ -78,13 +80,12 @@ RC UpdatePhysicalOperator::next()
     return rc;
   }
   
-  // --- 新增代码：在这里关闭子算子以释放锁 ---
+  // 在这里关闭子算子以释放锁
   rc = children_.front()->close();
   if (rc != RC::SUCCESS) {
     LOG_WARN("Failed to close child scanner, resources may be leaked", "rc", strrc(rc));
     return rc;
   }
-  // --- 新增代码结束 ---
 
   // ---------- 阶段二：执行 (Execution) ----------
   for (const auto& rid : target_rids_) {
@@ -103,50 +104,56 @@ RC UpdatePhysicalOperator::next()
         return rc;
     }
 
-    if (updated_field_->type() == AttrType::TEXTS) {
-      LobFileHandler *lob_handler = table_->lob_handler();
-      if (lob_handler == nullptr) {
-        LOG_WARN("LOB handler is not initialized when updating text field", "table", table_->name());
-        return RC::INTERNAL;
-      }
+    // 处理所有待更新的字段
+    for (const auto& field_info : update_fields_) {
+      const FieldMeta *field = field_info.field;
+      const Value &value = field_info.value;
 
-  std::string text_data = new_value_.get_string();
-      if (text_data.size() > TEXT_MAX_LENGTH) {
-        LOG_WARN("text data exceeds maximum length", "table", table_->name(), "field", updated_field_->name(),
-            "length", text_data.size());
-        return RC::INVALID_ARGUMENT;
-      }
+      if (field->type() == AttrType::TEXTS) {
+        LobFileHandler *lob_handler = table_->lob_handler();
+        if (lob_handler == nullptr) {
+          LOG_WARN("LOB handler is not initialized when updating text field", "table", table_->name());
+          return RC::INTERNAL;
+        }
 
-      LobRef new_lob_ref = make_lob_ref(-1, 0);
-      if (!text_data.empty()) {
-        int64_t offset = 0;
-        rc = lob_handler->insert_data(offset, static_cast<int64_t>(text_data.size()), text_data.data());
-        if (rc != RC::SUCCESS) {
-          LOG_WARN("failed to insert lob data for text update", "table", table_->name(),
-              "field", updated_field_->name(), "rc", strrc(rc));
+        std::string text_data = value.get_string();
+        if (text_data.size() > TEXT_MAX_LENGTH) {
+          LOG_WARN("text data exceeds maximum length", "table", table_->name(), "field", field->name(),
+              "length", text_data.size());
+          return RC::INVALID_ARGUMENT;
+        }
+
+        LobRef new_lob_ref = make_lob_ref(-1, 0);
+        if (!text_data.empty()) {
+          int64_t offset = 0;
+          rc = lob_handler->insert_data(offset, static_cast<int64_t>(text_data.size()), text_data.data());
+          if (rc != RC::SUCCESS) {
+            LOG_WARN("failed to insert lob data for text update", "table", table_->name(),
+                "field", field->name(), "rc", strrc(rc));
+            return rc;
+          }
+          new_lob_ref = make_lob_ref(offset, static_cast<uint32_t>(text_data.size()));
+        }
+
+        if (field->len() < static_cast<int>(sizeof(LobRef))) {
+          LOG_ERROR("field length is smaller than lob reference size", "field", field->name(),
+              "field_len", field->len(), "lob_ref_size", sizeof(LobRef));
+          return RC::INTERNAL;
+        }
+
+        char *field_slot = new_record.data() + field->offset();
+        memset(field_slot, 0, field->len());
+        memcpy(field_slot, &new_lob_ref, sizeof(LobRef));
+      } else {
+        rc = new_record.set_field(field->offset(),
+            field->len(),
+            value.data(),
+            value.length());
+
+        if (RC::SUCCESS != rc) {
+          LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
           return rc;
         }
-        new_lob_ref = make_lob_ref(offset, static_cast<uint32_t>(text_data.size()));
-      }
-
-      if (updated_field_->len() < static_cast<int>(sizeof(LobRef))) {
-        LOG_ERROR("field length is smaller than lob reference size", "field", updated_field_->name(),
-            "field_len", updated_field_->len(), "lob_ref_size", sizeof(LobRef));
-        return RC::INTERNAL;
-      }
-
-      char *field_slot = new_record.data() + updated_field_->offset();
-      memset(field_slot, 0, updated_field_->len());
-      memcpy(field_slot, &new_lob_ref, sizeof(LobRef));
-    } else {
-      rc = new_record.set_field(updated_field_->offset(),
-          updated_field_->len(),
-          new_value_.data(),
-          new_value_.length());
-
-      if (RC::SUCCESS != rc) {
-        LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
-        return rc;
       }
     }
     

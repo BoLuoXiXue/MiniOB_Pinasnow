@@ -129,12 +129,24 @@ struct DeleteSqlNode
  * @brief 描述一个update语句
  * @ingroup SQLParser
  */
+/**
+ * @brief 描述一个更新字段和值的对
+ */
+struct UpdateFieldValue
+{
+  string attribute_name;  ///< 更新的字段名
+  Value  value;           ///< 更新的值
+};
+
 struct UpdateSqlNode
 {
-  string                   relation_name;   ///< Relation to update
-  string                   attribute_name;  ///< 更新的字段，仅支持一个字段
-  Value                    value;           ///< 更新的值，仅支持一个字段
-  vector<ConditionSqlNode> conditions;
+  string                      relation_name;   ///< Relation to update
+  vector<UpdateFieldValue>    update_list;     ///< 更新的字段-值列表，支持多个字段
+  vector<ConditionSqlNode>    conditions;
+  
+  // 向后兼容：保留这两个字段（用于单字段更新）
+  string                      attribute_name;  ///< 已弃用，仅保留用于向后兼容
+  Value                       value;           ///< 已弃用，仅保留用于向后兼容
 };
 
 /**
