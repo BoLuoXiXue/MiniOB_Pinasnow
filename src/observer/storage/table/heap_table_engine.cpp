@@ -358,9 +358,14 @@ RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, 
   for (Index *index : indexes_) {
     rc = index->delete_entry(record, &rid);
     if (rc != RC::SUCCESS) {
-      if (rc != RC::RECORD_INVALID_KEY || !error_on_not_exists) {
-        break;
+      // 如果是因为索引条目不存在而失败
+      if ((rc == RC::RECORD_NOT_EXIST || rc == RC::RECORD_INVALID_KEY) && !error_on_not_exists) {
+        // 忽略这个错误，继续处理其他索引
+        rc = RC::SUCCESS;
+        continue;
       }
+      // 其他错误，直接返回
+      break;
     }
   }
   return rc;
