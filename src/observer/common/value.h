@@ -104,6 +104,20 @@ public:
 
   int compare(const Value &other) const;
 
+  /**
+   * @brief 判断两个 Value 是否相等
+   */
+  bool operator==(const Value &other) const
+  {
+    // 利用已有的 compare 方法，当返回值为 0 时表示相等
+    return this->compare(other) == 0;
+  }
+
+  /**
+   * @brief 计算 Value 的哈希值
+   */
+  size_t hash() const;
+
   char *data() const;
 
   int      length() const { return length_; }
@@ -144,3 +158,14 @@ private:
   /// 是否申请并占有内存, 目前对于 CHARS 类型 own_data_ 为true, 其余类型 own_data_ 为false
   bool own_data_ = false;
 };
+
+namespace std {
+  template<>
+  struct hash<Value>
+  {
+    size_t operator()(const Value& v) const
+    {
+      return v.hash();
+    }
+  };
+}
