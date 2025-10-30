@@ -268,7 +268,7 @@ RC DiskBufferPool::open_file(const char *file_name)
     file_desc_ = -1;
     return rc;
   }
-
+  // 文件头既和普通页面一样，使用页帧来映射，同时将该页帧指针保存在成员变量 hdr_frame_ 中，直到文件关闭才 unpin，也使用特殊的成员变量 file_header_ 来存储管理
   file_header_ = (BPFileHeader *)hdr_frame_->data();
 
   LOG_INFO("Successfully open %s. file_desc=%d, hdr_frame=%p, file header=%s",

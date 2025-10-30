@@ -212,6 +212,7 @@ void Frame::pin()
 {
   scoped_lock debug_lock(debug_lock_);
 
+  // [[maybe_unused]] 是 C++17 引入的一个属性 (attribute)，抑制编译器产生“未使用 (unused)”的警告
   [[maybe_unused]] intptr_t xid       = get_default_debug_xid();
   [[maybe_unused]] int      pin_count = ++pin_count_;
 
@@ -225,6 +226,7 @@ int Frame::unpin()
 {
   [[maybe_unused]] intptr_t xid = get_default_debug_xid();
 
+  // 确保不会在 pin_count_ 为 0 的情况下进行 unpin 操作
   ASSERT(pin_count_.load() > 0,
       "try to unpin a frame that pin count <= 0."
       "this=%p, pin=%d, frameId=%s, xid=%lx, lbt=%s",
@@ -237,7 +239,7 @@ int Frame::unpin()
         "this=%p, write locker=%lx, read locker has xid? %d, pin=%d, frameId=%s, xid=%lx, lbt=%s",
         this, write_locker_, read_lockers_.find(xid) != read_lockers_.end(), 
         pin_count, frame_id_.to_string().c_str(), xid, lbt());
-
+  
   if (0 == pin_count) {
     ASSERT(write_locker_ == 0,
            "frame unpin to 0 failed while someone hold the write lock. write locker=%lx, frameId=%s, xid=%lx",
@@ -251,7 +253,10 @@ int Frame::unpin()
 
 unsigned long current_time()
 {
+  // "time specification"（时间规约）
   struct timespec tp;
+  // 获取特定时钟的时间
+  // CLOCK_MONOTONIC:指定使用单调时钟，从系统启动后的某个时间点开始，只向前递增，不受系统时间被手动修改或网络时间同步的影响，适合测量时间间隔。
   clock_gettime(CLOCK_MONOTONIC, &tp);
   return tp.tv_sec * 1000 * 1000 * 1000UL + tp.tv_nsec;
 }

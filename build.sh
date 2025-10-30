@@ -8,6 +8,14 @@ echo "THIRD_PARTY_INSTALL_PREFIX is ${THIRD_PARTY_INSTALL_PREFIX:=$TOPDIR/deps/3
 
 # 第一个参数指示 CMAKE 生成编译数据库 compile_commands.json，包含项目中每个文件的编译命令
 CMAKE_COMMAND="cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 --log-level=STATUS"
+# 可选项：
+# 1、使编译出的程序支持并发：
+# CMAKE_COMMAND="$CMAKE_COMMAND -DCONCURRENCY=ON"
+# 若关闭则所有的加锁和解锁函数均为空实现
+# 2、在最外层 CMakeLists.txt 中默认开启 ASAN 支持
+# 其余选项参考 CMakeLists.txt 中的选项定义
+
+
 CMAKE_COMMAND_THIRD_PARTY="$CMAKE_COMMAND -DCMAKE_INSTALL_PREFIX=$THIRD_PARTY_INSTALL_PREFIX"
 CMAKE_COMMAND_MINIOB="$CMAKE_COMMAND"
 
@@ -79,11 +87,6 @@ function do_init
 {
   # 根据 .gitmodules 初始化子模块，克隆子模块仓库到指定路径并将其切换到指定的提交版本
   git submodule update --init || return
-  # 切换子模块版本，正是这里的两次切换导致 git 追踪到子模块的变更
-  git -C "deps/3rd/libevent" checkout 112421c8fa4840acd73502f2ab6a674fc025de37 || return
-  # git submodule update --remote "deps/3rd/libevent" || return
-  git -C "deps/3rd/jsoncpp" checkout 1.9.6 || return
-
   current_dir=$PWD
 
   MAKE_COMMAND="make --silent"
@@ -128,6 +131,28 @@ function do_init
     ${MAKE_COMMAND} -j4 && \
     ${MAKE_COMMAND} install
 
+  # build limonp
+  cd ${TOPDIR}/deps/3rd/cppjieba && \
+    git submodule update --init && \
+    cd deps/limonp && \
+    mkdir -p build && cd build && \
+    ${CMAKE_COMMAND_THIRD_PARTY} .. -DCMAKE_BUILD_TYPE=Release -DINSTALL_GTEST=OFF -DBUILD_GMOCK=OFF -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${TOPDIR}/deps/3rd/googletest && \
+    ${MAKE_COMMAND} -j4 && \
+    ${MAKE_COMMAND} install
+  
+  # build cppjieba
+  cd ${TOPDIR}/deps/3rd/cppjieba && \
+    mkdir -p build && \
+    cd build && \
+    ${CMAKE_COMMAND_THIRD_PARTY} .. -DCMAKE_BUILD_TYPE=Release -DINSTALL_GTEST=OFF -DBUILD_GMOCK=OFF -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${TOPDIR}/deps/3rd/googletest && \
+    ${MAKE_COMMAND} -j4 && \
+    ${MAKE_COMMAND} install && \
+
+  # create soft link for cppjieba dict
+  cd ${TOPDIR}/deps/3rd/usr/local && \
+    [ ! -e dict ] && \
+    ln -s share/cppjieba/dict .
+
   cd $current_dir
 }
 
@@ -147,6 +172,7 @@ function do_musl_init
 function prepare_build_dir
 {
   TYPE=$1
+  # -p 选项表示如果目录不存在则创建它，存在则不报错
   mkdir -p ${TOPDIR}/build_${TYPE}
   rm -f build
   echo "create soft link for build_${TYPE}, linked by directory named build"

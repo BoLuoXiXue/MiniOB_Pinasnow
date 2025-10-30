@@ -184,7 +184,7 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
     LOG_ERROR("Unsupported storage engine type: %d", table_meta_.storage_engine());
     return rc;
   }
-
+  // 打开表存储引擎，包括打开数据文件，初始化记录处理和打开索引
   rc = engine_->open();
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to open table %s due to engine open failed.", base_dir);

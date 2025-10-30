@@ -179,7 +179,7 @@ extern Log *g_log;
 #endif
 
 #define LOG_HEAD_SIZE 128
-
+// 每条日志的头部（前缀），包含时间、进程ID、线程ID（tid）、上下文ID（ctx，当前实现为会话ID，见 context_getter 和 set_context_getter 函数）、函数名、文件名、行号等信息
 #define LOG_HEAD(prefix, level)                                            \
   if (common::g_log) {                                                     \
     struct timeval tv;                                                     \
@@ -215,6 +215,7 @@ extern Log *g_log;
         (int32_t)__LINE__);                                                \
   }
 
+// 使用 do { } while(0) 确保宏在任何地方都能像一个单条语句一样安全地使用。
 #define LOG_OUTPUT(level, fmt, ...)                                    \
   do {                                                                 \
     using namespace common;                                            \

@@ -20,7 +20,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/persist/persist.h"
 
 /**
- * @brief 管理LOB文件中的 LOB 对象
+ * @brief 管理LOB文件中的 LOB(Large Object) 对象
  * @ingroup RecordManager
  */
 class LobFileHandler

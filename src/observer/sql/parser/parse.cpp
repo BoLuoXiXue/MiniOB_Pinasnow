@@ -29,6 +29,7 @@ void ParsedSqlResult::add_sql_node(unique_ptr<ParsedSqlNode> sql_node)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// 这里先声明 sql_parse，这样下面才能调用，在编译时不会报错，编译器会先在 parse.cpp 编译生成的目标文件预留一个 未解析的符号引用（占位符），链接时再替换为实际地址
 int sql_parse(const char *st, ParsedSqlResult *sql_result);
 
 RC parse(const char *st, ParsedSqlResult *sql_result)

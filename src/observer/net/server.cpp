@@ -241,6 +241,7 @@ int NetServer::start_unix_socket_server()
 
 int NetServer::serve()
 {
+  // 网络链接模式下，启用线程模型，根据参数选择不同的线程模型
   thread_handler_ = ThreadHandler::create(server_param_.thread_handling.c_str());
   if (thread_handler_ == nullptr) {
     LOG_ERROR("Failed to create thread handler: %s", server_param_.thread_handling.c_str());

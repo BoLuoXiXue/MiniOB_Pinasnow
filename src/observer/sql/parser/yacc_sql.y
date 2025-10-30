@@ -16,6 +16,7 @@ using namespace std;
 
 string token_name(const char *sql_string, YYLTYPE *llocp)
 {
+  // string(const char* s, size_type n) 构造函数从指针 s 所指向的字符数组中提取 n 个字符来初始化字符串对象。
   return string(sql_string + llocp->first_column, llocp->last_column - llocp->first_column + 1);
 }
 
@@ -54,7 +55,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 
 %define api.pure full
 %define parse.error verbose
-/** 启用位置标识 **/
+/** 启用位置标识，Bison 将自动生成 YYLTYPE 类型的定义，该类型是具有四个成员的结构体，存储 Token 位置信息，yylloc 就是该类型变量，在词法和语法分析中传递 Token 位置信息 **/
 %locations
 %lex-param { yyscan_t scanner }
 /** 这些定义了在yyparse函数中的参数 **/
@@ -122,6 +123,9 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         NE
 
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
+// Plain Old Data（POD），即“纯老式数据”，指的是符合C语言风格的简单数据结构类型，在内存中的布局是连续且可预测的，类似于C语言中的结构体（struct）或联合体（union），没有 C++ 引入的各种复杂特性
+// Bison 将 %union 转换成名为 YYSTYPE 的 union 类型，要求其成员是 POD 类型，std::vector 或 std::string 这样的复杂对象则是使用指向指针来构造。
+// 另外，YYSTYPE 宏还可以被手动定义为其他类型，比如 RMDB 中定义为自定义的 struct 类型，此时 struct 类型的成员可以包含复杂对象，仍然可以使用 %type 实现符号（语义值）与 struct 成员类型的对应关系。
 %union {
   ParsedSqlNode *                            sql_node;
   ConditionSqlNode *                         condition;
@@ -142,7 +146,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   int                                        number;
   float                                      floats;
 }
-
+// %destructor 用于解析器错误恢复（语法错误处理）过程中需要丢弃符号时，自动释放动态分配的对应符号类型的内存。正常成功解析时，使用语义动作中自行编写的 delete 语句释放内存。
 %destructor { delete $$; } <condition>
 %destructor { delete $$; } <value>
 %destructor { delete $$; } <rel_attr>
@@ -160,8 +164,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %token <floats> FLOAT
 %token <cstring> ID
 %token <cstring> SSS
-//非终结符
 
+//非终结符
 /** type 定义了各种解析后的结果输出的是什么类型。类型对应了 union 中的定义的成员变量名称 **/
 %type <number>              type
 %type <condition>           condition
@@ -211,8 +215,10 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 // commands should be a list but I use a single command instead
 %type <sql_node>            commands
 
+// 运算符优先级和结合性声明
 %left '+' '-'
 %left '*' '/'
+// 由于 '-' 既可以作为二元运算符（减法），也可以作为一元运算符（负号），所以这里先创建一个“伪符号（Pseudo-Token）”以便于后续指定一元负号的优先级
 %right UMINUS
 %%
 
@@ -454,12 +460,14 @@ value_list:
       $$->emplace_back(*$1);
       delete $1;
     }
+    // 注意这里使用的是左递归，所以用 emplace_back
     | value_list COMMA value { 
       $$ = $1;
       $$->emplace_back(*$3);
       delete $3;
     }
     ;
+// @ 符号是用于位置跟踪 (Location Tracking) 的操作符，在语法规则中访问右侧符号和设置左侧符号的位置信息，和访问语义值类似，@$ 表示左侧符号的位置信息，即该符号的 yylloc，@n 等表示右侧对应位置的符号的位置信息。
 value:
     NUMBER {
       $$ = new Value((int)$1);
@@ -573,6 +581,7 @@ expression_list:
       $$ = new vector<unique_ptr<Expression>>;
       $$->emplace_back($1);
     }
+    // 注意这里的语法规则是右递归解析 expression_list，所以要把新的 expression 插入到 vector 的开头（也就是下面的 emplace 函数）
     | expression COMMA expression_list
     {
       if ($3 != nullptr) {
@@ -600,6 +609,7 @@ expression:
       $$ = $2;
       $$->set_name(token_name(sql_string, &@$));
     }
+    // %prec（Precedence）指定此处 '-' 的优先级为 UMINUS，覆盖原有优先级
     | '-' expression %prec UMINUS {
       $$ = create_arithmetic_expression(ArithmeticExpr::Type::NEGATIVE, $2, nullptr, sql_string, &@$);
     }
@@ -831,6 +841,7 @@ int sql_parse(const char *s, ParsedSqlResult *sql_result) {
   std::vector<char *> allocated_strings;
   yylex_init_extra(static_cast<void*>(&allocated_strings),&scanner);
   scan_string(s, scanner);
+  // 传入 yyparse 的参数在所有动作代码块中均可访问，s 即 sql_string 
   int result = yyparse(s, sql_result, scanner);
 
   for (char *ptr : allocated_strings) {

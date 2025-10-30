@@ -38,6 +38,7 @@ public:
   void set_return_code(RC rc) { return_code_ = rc; }
   void set_state_string(const string &state_string) { state_string_ = state_string; }
 
+  // 设置物理算子，同时通过算子调用设置 TupleSchema，少数情况下在执行阶段通过上面的 set_tuple_schema 设置
   void set_operator(unique_ptr<PhysicalOperator> oper);
 
   bool               has_operator() const { return operator_ != nullptr; }

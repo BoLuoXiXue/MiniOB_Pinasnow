@@ -44,7 +44,7 @@ class Table;
  */
 
 /**
- * @brief 元组的结构，包含哪些字段(这里成为Cell)，每个字段的说明
+ * @brief 元组的结构（模式），描述一个元组由哪些 TupleCellSpec（单元格） 组成，即包含哪些字段
  * @ingroup Tuple
  */
 class TupleSchema
@@ -78,13 +78,19 @@ public:
   virtual int cell_num() const = 0;
 
   /**
-   * @brief 获取指定位置的Cell
+   * @brief 获取指定位置的Cell的值
    *
    * @param index 位置
    * @param[out] cell  返回的Cell
    */
   virtual RC cell_at(int index, Value &cell) const = 0;
 
+  /**
+   * @brief 获取指定位置的Cell的信息，即字段信息
+   *
+   * @param index 位置
+   * @param[out] spec 返回的Cell描述信息
+   */
   virtual RC spec_at(int index, TupleCellSpec &spec) const = 0;
 
   /**
@@ -114,12 +120,19 @@ public:
     return str;
   }
 
+  /**
+   * @brief 比较两个tuple的值
+   * @param other 另一个tuple
+   * @param result 比较结果，-1表示小于，0表示等于，1表示大于
+   * @return RC
+   */
   virtual RC compare(const Tuple &other, int &result) const
   {
     RC rc = RC::SUCCESS;
 
     const int this_cell_num  = this->cell_num();
     const int other_cell_num = other.cell_num();
+    // 先比较cell数量，数量少的为小于数量多的
     if (this_cell_num < other_cell_num) {
       result = -1;
       return rc;
@@ -131,6 +144,7 @@ public:
 
     Value this_value;
     Value other_value;
+    // 数量相等，逐个比较cell的值，直到某个cell不等为止，设置其比较结果
     for (int i = 0; i < this_cell_num; i++) {
       rc = this->cell_at(i, this_value);
       if (OB_FAIL(rc)) {
@@ -154,7 +168,7 @@ public:
 };
 
 /**
- * @brief 一行数据的元组
+ * @brief 一行数据的元组，把存储层的Record封装成Tuple，是数据从存储层进入执行引擎的桥梁
  * @ingroup Tuple
  * @details 直接就是获取表中的一条记录
  */
@@ -320,6 +334,7 @@ public:
 
   RC spec_at(int index, TupleCellSpec &spec) const override
   {
+    // 以表达式的 name （也就是语法解析时用户输入的内容）赋值给 spec 中的 alias，table_name 和 field_name 为空
     spec = TupleCellSpec(expressions_[index]->name());
     return RC::SUCCESS;
   }
@@ -338,11 +353,13 @@ public:
 #endif
 private:
   vector<unique_ptr<Expression>> expressions_;
+  //  指向其下游的输入元组，表达式的计算需要依赖该元组提供的数据。
+  // 若为空则不能调用 cell_at 和 find_cell 函数，即不能获取值，比 expression_tuple 多了这个限制。
   Tuple                         *tuple_ = nullptr;
 };
 
 /**
- * @brief 一些常量值组成的Tuple
+ * @brief 一些常量值组成的Tuple，主要用于查询中的常量表达式
  * @ingroup Tuple
  * TODO 使用单独文件
  */
@@ -419,7 +436,7 @@ private:
 };
 
 /**
- * @brief 将两个tuple合并为一个tuple
+ * @brief 不存储元组，只是将左右两个元组逻辑上按照左 tuple 在前，右 tuple 在后的顺序拼接，成员函数 cell_at, spec_at, find_cell 会根据索引从逻辑上拼接的两个元组中获取对应的值
  * @ingroup Tuple
  * @details 在join算子中使用
  * TODO replace with composite tuple

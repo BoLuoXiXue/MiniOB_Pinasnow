@@ -66,6 +66,11 @@ struct BPFileHeader
   int32_t buffer_pool_id;   //! buffer pool id
   int32_t page_count;       //! 当前文件一共有多少个页面
   int32_t allocated_pages;  //! 已经分配了多少个页面
+  // 柔性数组（Flexible Array Member），允许结构体末尾包含一个[]或[0]大小的数组成员。
+  // 特点如下：
+  // 1.内存布局：柔性数组成员不占用结构体的大小（sizeof输出结构体其他所有成员大小），但它允许在结构体实例化时动态分配额外的内存空间。
+  // 2. 使用和普通数组无异
+  // 这种方式的好处（相比使用指针成员）是可以将相关数据紧密地存储在一起，减少内存碎片，提高缓存命中率；只需分配和释放一次内存即可，简化内存管理。
   char    bitmap[0];        //! 页面分配位图, 第0个页面(就是当前页面)，总是1
 
   /**
@@ -216,14 +221,14 @@ public:
   RC allocate_page(Frame **frame);
 
   /**
-   * @brief 释放某个页面，将此页面设置为未分配状态
+   * @brief 释放某个页面内存，将此页面设置为未分配状态，即从文件中回收该页面
    *
    * @param page_num 待释放的页面
    */
   RC dispose_page(PageNum page_num);
 
   /**
-   * @brief 释放指定文件关联的页的内存
+   * @brief 释放指定文件关联的页的内存，
    * 如果已经脏， 则刷到磁盘，除了pinned page
    */
   RC purge_page(PageNum page_num);

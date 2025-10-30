@@ -7,12 +7,12 @@
 #define YY_TYPEDEF_YY_SIZE_T
 typedef int yy_size_t;
 
-/* 参考生成的lex_sql.cpp代码，这个宏定义会放在每次运行yylex()最开始的地方 */
+/* 参考生成的lex_sql.cpp代码，这个宏定义会放在每次运行yylex()最开始的地方，即每次解析 TOken 之前执行的代码。这里是对位置信息（列号）进行初始化。 */
 #define YY_USER_INIT                                         \
   yycolumn = 0;
 
-/* 参考生成的lex_sql.cpp代码，这个宏定义会放在解析一个token之后，也可以在网上找到大量的参考资料 */
-/* 我们在这里设置当前解析的token的位置信息，这样在yacc中就可以使用这些信息了 */
+/* 参考生成的lex_sql.cpp代码，这个宏定义会放在解析一个token之后，也就是每次解析完 Token 执行的代码 */
+/* 我们在这里设置当前解析的token的位置信息yylloc（YYLTYPE 类型的变量） ，然后将 yylloc 传递给 yacc，这样在yacc中就可以使用这些信息了。这里的 yylineno 和 yyleng 是 Flex 内建变量 */
 #define YY_USER_ACTION                                       \
 do {                                                         \
   yylloc->first_line   = yylloc->last_line = yylineno;       \
