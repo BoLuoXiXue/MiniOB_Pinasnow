@@ -157,7 +157,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
   return RC::SUCCESS;
 }
 
-RC LogicalPlanGenerator::create_plan(UnionStmt *union_stmt, unique_ptr<LogicalOperator> &logical_operator)
+  RC LogicalPlanGenerator::create_plan(UnionStmt *union_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   RC rc = RC::SUCCESS;
   unique_ptr<LogicalOperator> left_plan;
@@ -175,6 +175,35 @@ RC LogicalPlanGenerator::create_plan(UnionStmt *union_stmt, unique_ptr<LogicalOp
   if (RC::SUCCESS != rc) {
     LOG_WARN("failed to create logical plan for right child of union", strrc(rc));
     return rc;
+  }
+  
+  // 验证左右子查询的列数是否匹配
+  // 辅助函数：从逻辑计划树的根节点向下遍历，找到第一个ProjectLogicalOperator
+  auto find_projection = [](LogicalOperator* op) -> const ProjectLogicalOperator* {
+      LogicalOperator* current = op;
+      while (current != nullptr) {
+          if (current->type() == LogicalOperatorType::PROJECTION) {
+              return static_cast<const ProjectLogicalOperator*>(current);
+          }
+          if (current->children().empty()) {
+              return nullptr;
+          }
+          current = current->children()[0].get();
+      }
+      return nullptr;
+  };
+
+  const ProjectLogicalOperator* left_proj = find_projection(left_plan.get());
+  const ProjectLogicalOperator* right_proj = find_projection(right_plan.get());
+
+  if (left_proj == nullptr || right_proj == nullptr) {
+      LOG_WARN("Internal error: could not determine column count for UNION subquery.");
+      return RC::INTERNAL; 
+  }
+
+  if (left_proj->expressions().size() != right_proj->expressions().size()) {
+      LOG_WARN("The used SELECT statements have a different number of columns.");
+      return RC::SCHEMA_COLUMN_MISMATCH;
   }
 
   // 创建 LogicalUnionOperator 并将左右子计划作为其子节点
