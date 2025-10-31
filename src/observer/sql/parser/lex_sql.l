@@ -102,6 +102,7 @@ CALC                                    RETURN_TOKEN(CALC);
 FROM                                    RETURN_TOKEN(FROM);
 WHERE                                   RETURN_TOKEN(WHERE);
 AND                                     RETURN_TOKEN(AND);
+OR                                      RETURN_TOKEN(OR);
 INSERT                                  RETURN_TOKEN(INSERT);
 INTO                                    RETURN_TOKEN(INTO);
 VALUES                                  RETURN_TOKEN(VALUES);
@@ -133,24 +134,17 @@ ENCLOSED                                RETURN_TOKEN(ENCLOSED);
 AS                                      RETURN_TOKEN(AS);
 INNER                                   RETURN_TOKEN(INNER);
 JOIN                                    RETURN_TOKEN(JOIN);
-LENGTH
-RETURN_TOKEN(LENGTH);
-ROUND
-RETURN_TOKEN(ROUND);
-DATE_FORMAT
-RETURN_TOKEN(DATE_FORMAT);
-NULL    
-RETURN_TOKEN(NULL_T);
-IS
-RETURN_TOKEN(IS);
-NOT
-RETURN_TOKEN(NOT);
-HAVING
-RETURN_TOKEN(HAVING);
-ORDER
-RETURN_TOKEN(ORDER);
-ASC
-RETURN_TOKEN(ASC);
+LENGTH                                  RETURN_TOKEN(LENGTH);
+ROUND                                   RETURN_TOKEN(ROUND);
+DATE_FORMAT                             RETURN_TOKEN(DATE_FORMAT);
+NULL                                    RETURN_TOKEN(NULL_T);
+IS                                      RETURN_TOKEN(IS);
+NOT                                     RETURN_TOKEN(NOT);
+HAVING                                  RETURN_TOKEN(HAVING);
+ORDER                                   RETURN_TOKEN(ORDER);
+ASC                                     RETURN_TOKEN(ASC);
+EXISTS                                  RETURN_TOKEN(EXISTS);
+IN                                      RETURN_TOKEN(IN);
 {ID}                                    yylval->cstring=strdup(yytext); static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring); RETURN_TOKEN(ID);
 "("                                     RETURN_TOKEN(LBRACE);
 ")"                                     RETURN_TOKEN(RBRACE);

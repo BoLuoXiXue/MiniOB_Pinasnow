@@ -30,16 +30,30 @@ FilterStmt::~FilterStmt()
 }
 
 RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
-    const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt)
+    const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context)
 {
   RC rc = RC::SUCCESS;
   stmt  = nullptr;
 
+  // 检查是否所有条件都是 AND 或者都是 OR 连接
+  ConditionConjunction condconj = ConditionConjunction::FIRSTCOND;
+
   FilterStmt *tmp_stmt = new FilterStmt();
   for (int i = 0; i < condition_num; i++) {
+    // 检查连接词一致性，i = 0时，条件的连接词为 FIRSTCOND，不参与检查
+    if (i == 1) {
+      condconj = conditions[i].conjunction;
+    } else{
+      if (conditions[i].conjunction != condconj) {
+        LOG_WARN("mixed AND/OR in where conditions is not supported");
+        delete tmp_stmt;
+        return RC::INVALID_ARGUMENT;
+      }
+    }
+
     FilterUnit *filter_unit = nullptr;
 
-    rc = create_filter_unit(db, default_table, tables, conditions[i], filter_unit);
+    rc = create_filter_unit(db, default_table, tables, conditions[i], filter_unit, outer_context);
     if (rc != RC::SUCCESS) {
       delete tmp_stmt;
       LOG_WARN("failed to create filter unit. condition index=%d", i);
@@ -47,7 +61,8 @@ RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table 
     }
     tmp_stmt->filter_units_.push_back(filter_unit);
   }
-
+  // 设置整个条件语句的连接类型
+  tmp_stmt->conjunction_ = condconj;
   stmt = tmp_stmt;
   return rc;
 }
@@ -91,7 +106,7 @@ RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table 
 // }
 
 RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
-    const ConditionSqlNode &condition, FilterUnit *&filter_unit)
+    const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context)
 {
   RC rc = RC::SUCCESS;
 
@@ -110,9 +125,16 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
 
   filter_unit = new FilterUnit;
   filter_unit->set_comp(comp);
+  filter_unit->set_conjunction(condition.conjunction);
 
   // 创建 BinderContext 用于绑定表达式
   BinderContext binder_context;
+  if (outer_context != nullptr) {
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    for (Table *table : outer_context->query_tables()) {
+      binder_context.add_table(table);
+    }
+  }
 
   // 添加所有表到绑定上下文
   if (tables != nullptr) {
@@ -123,13 +145,18 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
     binder_context.add_table(default_table);
   }
 
+  binder_context.set_db(db);
   ExpressionBinder expression_binder(binder_context);
 
   // 绑定左表达式
   vector<unique_ptr<Expression>> bound_left_expressions;
   // 注意：condition.left_expr 是 const，需要复制
-  unique_ptr<Expression> left_expr_copy = condition.left_expr->copy();
-  rc                                    = expression_binder.bind_expression(left_expr_copy, bound_left_expressions);
+  unique_ptr<Expression> left_expr_copy;
+  // 子查询中 exists 语句可能没有左表达式，这里需要注意
+  if (condition.left_expr != nullptr) {
+    left_expr_copy = condition.left_expr->copy();
+  }
+  rc = expression_binder.bind_expression(left_expr_copy, bound_left_expressions);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to bind left expression. rc=%s", strrc(rc));
     delete filter_unit;
@@ -137,7 +164,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
   }
 
   // 可有可无的检测
-  if (bound_left_expressions.size() != 1) {
+  if (left_expr_copy != nullptr && bound_left_expressions.size() != 1) {
     LOG_WARN("invalid left expression. bound expression size=%d", bound_left_expressions.size());
     delete filter_unit;
     return RC::INVALID_ARGUMENT;
@@ -145,7 +172,11 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
 
   // 绑定右表达式
   vector<unique_ptr<Expression>> bound_right_expressions;
-  unique_ptr<Expression>         right_expr_copy = condition.right_expr->copy();
+  unique_ptr<Expression> right_expr_copy;
+  // 注意：condition.right_expr 是 const，需要复制
+  if (condition.right_expr != nullptr) {
+    right_expr_copy = condition.right_expr->copy();
+  }
   rc = expression_binder.bind_expression(right_expr_copy, bound_right_expressions);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to bind right expression. rc=%s", strrc(rc));
@@ -154,7 +185,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
   }
 
   // 可有可无的检测
-  if (bound_right_expressions.size() != 1) {
+  if (right_expr_copy != nullptr && bound_right_expressions.size() != 1) {
     LOG_WARN("invalid right expression. bound expression size=%d", bound_right_expressions.size());
     delete filter_unit;
     return RC::INVALID_ARGUMENT;

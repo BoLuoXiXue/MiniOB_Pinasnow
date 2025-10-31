@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details. */
 class Db;
 class Table;
 class FieldMeta;
+class BinderContext;
 
 // 不再需要 FilterObj 结构体，直接使用 Expression 即可
 // struct FilterObj
@@ -52,6 +53,8 @@ public:
 
   void   set_comp(CompOp comp) { comp_ = comp; }
   CompOp comp() const { return comp_; }
+  void set_conjunction(ConditionConjunction conj) { conjunction_ = conj; }
+  ConditionConjunction conjunction() const { return conjunction_; }
 
   // 修改为使用表达式
   void set_left(unique_ptr<Expression> expr) { left_ = std::move(expr); }
@@ -62,6 +65,7 @@ public:
 
 private:
   CompOp                 comp_ = NO_OP;
+  ConditionConjunction   conjunction_ = ConditionConjunction::AND;
   unique_ptr<Expression> left_;   ///< 左表达式
   unique_ptr<Expression> right_;  ///< 右表达式
 };
@@ -78,15 +82,18 @@ public:
 
 public:
   const vector<FilterUnit *> &filter_units() const { return filter_units_; }
+  ConditionConjunction conjunction() const { return conjunction_; }
 
 public:
   // 尽管该函数内部使用 BinderContext 来进行表达式绑定，不需要 unordered_map 了，只需要 Table* 的 vector 即可，但为了避免修改接口，还是保持原样，通过遍历 unordered_map 获得 Table* 来构造 BinderContext。
   static RC create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
-      const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt);
+      const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context = nullptr);
 
   static RC create_filter_unit(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
-      const ConditionSqlNode &condition, FilterUnit *&filter_unit);
+      const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context = nullptr);
 
 private:
-  vector<FilterUnit *> filter_units_;  // 默认当前都是AND关系
+  vector<FilterUnit *> filter_units_;  // 支持 AND 和 OR
+  // 整个条件语句的连接类型，目前条件语句只支持全 and 或 全 or 连接
+  ConditionConjunction conjunction_ = ConditionConjunction::AND;
 };

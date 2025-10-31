@@ -36,7 +36,7 @@ SelectStmt::~SelectStmt()
   }
 }
 
-RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
+RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderContext *outer_context)
 {
   if (nullptr == db) {
     LOG_WARN("invalid argument. db is null");
@@ -45,6 +45,13 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
 
   // 绑定上下文，用于在表达式绑定过程中存储和查找表信息，帮助将未绑定的字段名解析为具体的表字段。
   BinderContext binder_context;
+  if (outer_context != nullptr) {
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
+    for (Table *table : outer_context->query_tables()) {
+      binder_context.add_table(table);
+    }
+  }
 
   // collect tables in `from` statement
   vector<Table *>                tables;
@@ -84,6 +91,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   // 1、（UnboundFieldExpr）->（FieldExpr），
   // 2、（UnboundAggregateExpr）->（AggregateExpr）
   vector<unique_ptr<Expression>> bound_expressions;
+  binder_context.set_db(db);
   ExpressionBinder expression_binder(binder_context);
   
   for (unique_ptr<Expression> &expression : select_sql.expressions) {
@@ -114,7 +122,8 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
       &table_map,
       select_sql.conditions.data(),
       static_cast<int>(select_sql.conditions.size()),
-      filter_stmt);
+      filter_stmt,
+      outer_context);
   if (rc != RC::SUCCESS) {
     LOG_WARN("cannot construct filter stmt for select");
     return rc;
@@ -129,7 +138,8 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
       &table_map,
       select_sql.having_conditions.data(),
       static_cast<int>(select_sql.having_conditions.size()),
-      having_filter_stmt);
+      having_filter_stmt,
+      outer_context);
   if (rc != RC::SUCCESS) {
     LOG_WARN("cannot construct filter stmt for HAVING clause");
     // 释放已创建的资源

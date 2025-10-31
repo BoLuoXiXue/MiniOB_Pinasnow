@@ -28,7 +28,8 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
   if (oper->children().size() != 1) {
     return rc;
   }
-
+  
+  // 只对 Predicate 下的 TableGet 算子的情况进行改写
   unique_ptr<LogicalOperator> &child_oper = oper->children().front();
   if (child_oper->type() != LogicalOperatorType::TABLE_GET) {
     return rc;
@@ -42,6 +43,7 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
   }
 
   unique_ptr<Expression>             &predicate_expr = predicate_oper_exprs.front();
+  // 递归判断 predicate_expr 中的表达式，哪些可以下放到 table get 算子
   vector<unique_ptr<Expression>> pushdown_exprs;
   rc = get_exprs_can_pushdown(predicate_expr, pushdown_exprs);
   if (rc != RC::SUCCESS) {
@@ -85,8 +87,7 @@ bool PredicatePushdownRewriter::is_empty_predicate(unique_ptr<Expression> &expr)
 /**
  * 查看表达式是否可以直接下放到table get算子的filter
  * @param expr 是当前的表达式。如果可以下放给table get 算子，执行完成后expr就失效了
- * @param pushdown_exprs 当前所有要下放给table get 算子的filter。此函数执行多次，
- *                       pushdown_exprs 只会增加，不要做清理操作
+ * @param pushdown_exprs 当前所有要下放给table get 算子的filter。此函数执行多次，pushdown_exprs 只会增加，不要做清理操作
  */
 RC PredicatePushdownRewriter::get_exprs_can_pushdown(
     unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &pushdown_exprs)
@@ -118,9 +119,21 @@ RC PredicatePushdownRewriter::get_exprs_can_pushdown(
       }
     }
   } else if (expr->type() == ExprType::COMPARISON) {
-    // 如果是比较操作，并且比较的左边或右边是表某个列值，那么就下推下去
-
+    // 由于这里 Predicate 算子的子算子是 TableGet 算子，而非 Join 算子，也就是查询只是单表，那么经过绑定而判断合法的比较表达式无论如何都可以下推
+    // 这里还需要考虑子查询的情况，将子查询表达式留在 Predicate 算子中处理
+    ComparisonExpr *cmp_expr = static_cast<ComparisonExpr *>(expr.get());
+    // 判断左右表达式中是否就是子查询表达式
+    bool has_subquery = false;
+    if(cmp_expr->left() && cmp_expr->left()->type() == ExprType::SUBQUERY) {
+      has_subquery = true;
+    }
+    if(cmp_expr->right() && cmp_expr->right()->type() == ExprType::SUBQUERY) {
+      has_subquery = true;
+    }
+    if (!has_subquery) {
+      // 可以下推
     pushdown_exprs.emplace_back(std::move(expr));
+    }
   }
   return rc;
 }

@@ -54,4 +54,6 @@ private:
       FilterStmt *filter_stmt, unique_ptr<ConjunctionExpr> &conjunction_expr);
   // 新增：创建 ORDER BY 逻辑算子
   RC create_order_by_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator);
+  // 为 FilterStmt 中的所有子查询创建逻辑算子
+  RC create_subquery_operators_for_filter(FilterStmt *filter_stmt);
 };

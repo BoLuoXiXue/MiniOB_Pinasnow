@@ -194,12 +194,18 @@ RC LogicalPlanGenerator::create_order_by_plan(SelectStmt *select_stmt, unique_pt
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   RC rc = RC::SUCCESS;
+  // 首先为 FilterStmt 中的所有子查询创建逻辑算子
+  rc = create_subquery_operators_for_filter(filter_stmt);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to create subquery operators for WHERE clause. rc=%s", strrc(rc));
+    return rc;
+  }
 
   // 使用 AND 连接所有比较表达式
   unique_ptr<ConjunctionExpr> conjunction_expr;
   // 调用 create_conjunction_expr 来通过 filter_stmt 构建联结表达式
   rc = create_conjunction_expr(filter_stmt, conjunction_expr);
-  if (rc != RC::SUCCESS) {
+  if (OB_FAIL(rc)) {
     LOG_WARN("failed to create conjunction expression. rc=%s", strrc(rc));
     return rc;
   }
@@ -214,12 +220,76 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
   return rc;
 }
 
+RC LogicalPlanGenerator::create_subquery_operators_for_filter(FilterStmt *filter_stmt)
+{
+  if (nullptr == filter_stmt) {
+    return RC::SUCCESS;
+  }
+
+  const vector<FilterUnit *> &filter_units = filter_stmt->filter_units();
+
+  for (FilterUnit *unit : filter_units) {
+    // 处理左表达式
+    Expression *left_expr = unit->left().get();
+    if (left_expr != nullptr && left_expr->type() == ExprType::SUBQUERY) {
+      SubQueryExpr *subquery_expr = static_cast<SubQueryExpr *>(left_expr);
+      SelectStmt   *select_stmt   = subquery_expr->select_stmt();
+
+      if (nullptr == select_stmt) {
+        LOG_WARN("subquery expression has no select statement in left expression");
+        return RC::INTERNAL;
+      }
+
+      // 为子查询创建逻辑算子
+      unique_ptr<LogicalOperator> subquery_logical_oper;
+      RC                          rc = create_plan(select_stmt, subquery_logical_oper);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to create logical operator for left subquery. rc=%s", strrc(rc));
+        return rc;
+      }
+
+      // 设置子查询的逻辑算子
+      subquery_expr->set_logical_operator(std::move(subquery_logical_oper));
+
+      LOG_INFO("successfully created logical operator for left subquery");
+    }
+
+    // 处理右表达式
+    Expression *right_expr = unit->right().get();
+    if (right_expr != nullptr && right_expr->type() == ExprType::SUBQUERY) {
+      SubQueryExpr *subquery_expr = static_cast<SubQueryExpr *>(right_expr);
+      SelectStmt   *select_stmt   = subquery_expr->select_stmt();
+
+      if (nullptr == select_stmt) {
+        LOG_WARN("subquery expression has no select statement in right expression");
+        return RC::INTERNAL;
+      }
+
+      // 为子查询创建逻辑算子
+      unique_ptr<LogicalOperator> subquery_logical_oper;
+      RC                          rc = create_plan(select_stmt, subquery_logical_oper);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to create logical operator for right subquery. rc=%s", strrc(rc));
+        return rc;
+      }
+
+      // 设置子查询的逻辑算子
+      subquery_expr->set_logical_operator(std::move(subquery_logical_oper));
+
+      LOG_INFO("successfully created logical operator for right subquery");
+    }
+  }
+
+  return RC::SUCCESS;
+}
+
 RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique_ptr<ConjunctionExpr> &conjunction_expr)
 {
   RC rc = RC::SUCCESS;
 
   vector<unique_ptr<Expression>> cmp_exprs;
   const vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
+  ConditionConjunction           conjunction_type = filter_stmt->conjunction();
 
   // 遍历每个 FilterUnit，构建比较表达式
   for (const FilterUnit *filter_unit : filter_units) {
@@ -227,6 +297,16 @@ RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique
     const unique_ptr<Expression> &left_expr  = filter_unit->left();
     const unique_ptr<Expression> &right_expr = filter_unit->right();
 
+    // 子查询的 exists 没有左表达式
+    if(left_expr == nullptr) {
+      // 如果左表达式为空，则使用右表达式的副本
+      unique_ptr<Expression> right = right_expr->copy();
+      // 创建一个新的比较表达式
+      ComparisonExpr *cmp_expr = new ComparisonExpr(filter_unit->comp(), nullptr, std::move(right));
+      cmp_exprs.emplace_back(cmp_expr);
+      continue;
+    }
+    
     // 复制表达式（因为需要转移所有权）
     unique_ptr<Expression> left  = left_expr->copy();
     unique_ptr<Expression> right = right_expr->copy();
@@ -287,9 +367,11 @@ RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique
     cmp_exprs.emplace_back(cmp_expr);
   }
 
-  // 构建联结表达式
+  // 构建联结表达式，根据连接类型选择 AND 或 OR
   if (!cmp_exprs.empty()) {
-    conjunction_expr = make_unique<ConjunctionExpr>(ConjunctionExpr::Type::AND, cmp_exprs);
+    ConjunctionExpr::Type type =
+        (conjunction_type == ConditionConjunction::AND) ? ConjunctionExpr::Type::AND : ConjunctionExpr::Type::OR;
+    conjunction_expr = make_unique<ConjunctionExpr>(type, cmp_exprs);
   }
 
   return rc;

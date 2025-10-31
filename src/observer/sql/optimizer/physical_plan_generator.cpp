@@ -227,6 +227,34 @@ RC PhysicalPlanGenerator::create_plan(PredicateLogicalOperator &pred_oper, uniqu
   vector<unique_ptr<Expression>> &expressions = pred_oper.expressions();
   ASSERT(expressions.size() == 1, "predicate logical operator's children should be 1");
 
+  Expression *predicate_expr = expressions.front().get();
+
+  // 检查谓词表达式的类型，并为其中的子查询创建物理算子
+  if (predicate_expr->type() == ExprType::CONJUNCTION) {
+    // 联结表达式：遍历所有子表达式
+    ConjunctionExpr *conj_expr = static_cast<ConjunctionExpr *>(predicate_expr);
+
+    for (auto &child_expr : conj_expr->children()) {
+      if (child_expr->type() == ExprType::COMPARISON) {
+        ComparisonExpr *comp_expr = static_cast<ComparisonExpr *>(child_expr.get());
+
+        // 处理左表达式
+        rc = create_subquery_physical_operator(comp_expr->left().get(), session);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to create physical operator for left subquery in conjunction. rc=%s", strrc(rc));
+          return rc;
+        }
+
+        // 处理右表达式
+        rc = create_subquery_physical_operator(comp_expr->right().get(), session);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to create physical operator for right subquery in conjunction. rc=%s", strrc(rc));
+          return rc;
+        }
+      }
+    }
+  }
+
   unique_ptr<Expression> expression = std::move(expressions.front());
   oper = unique_ptr<PhysicalOperator>(new PredicatePhysicalOperator(std::move(expression)));
   oper->add_child(std::move(child_phy_oper));
@@ -549,4 +577,41 @@ RC PhysicalPlanGenerator::create_vec_plan(ExplainLogicalOperator &explain_oper, 
 
   oper = std::move(explain_physical_oper);
   return rc;
+}
+
+
+// 检查表达式是否为 SubQueryExpr，如果是则递归为其创建物理算子树
+RC PhysicalPlanGenerator::create_subquery_physical_operator(Expression *expr, Session *session)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  RC rc = RC::SUCCESS;
+
+  // 如果当前表达式是子查询，为其创建物理算子
+  if (expr->type() == ExprType::SUBQUERY) {
+    SubQueryExpr    *subquery_expr = static_cast<SubQueryExpr *>(expr);
+    LogicalOperator *logical_oper  = subquery_expr->logical_operator();
+
+    if (nullptr == logical_oper) {
+      LOG_WARN("subquery expression has no logical operator");
+      return RC::INTERNAL;
+    }
+
+    // 为子查询的逻辑算子创建物理算子
+    unique_ptr<PhysicalOperator> subquery_physical_oper;
+    rc = create(*logical_oper, subquery_physical_oper, session);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create physical operator for subquery. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // 设置子查询的物理算子
+    subquery_expr->set_physical_operator(std::move(subquery_physical_oper));
+
+    LOG_INFO("successfully created physical operator for subquery");
+  }
+
+  return RC::SUCCESS;
 }

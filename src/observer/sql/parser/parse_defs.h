@@ -53,7 +53,21 @@ enum CompOp
   GREAT_THAN,   ///< ">"
   IS_NULL,     ///< "IS NULL"
   IS_NOT_NULL, ///< "IS NOT NULL"
+  IN_OP,      ///< "IN"
+  NOT_IN_OP,  ///< "NOT IN"
+  EXISTS_OP,   ///< "EXISTS"，为了避免和关键字冲突，增加 op 后缀
+  NOT_EXISTS_OP, ///< "NOT EXISTS"
   NO_OP
+};
+
+/**
+ * @brief 条件连接类型
+ */
+enum class ConditionConjunction
+{
+  AND,  ///< AND 连接
+  OR,   ///< OR 连接
+  FIRSTCOND, ///< 第一个条件，没有连接词
 };
 
 /**
@@ -70,7 +84,8 @@ struct ConditionSqlNode
   unique_ptr<Expression> left_expr;   ///< 左边的表达式
   unique_ptr<Expression> right_expr;  ///< 右边的表达式
   CompOp                comp;        ///< 比较操作符
-  
+  ConditionConjunction   conjunction;  ///< 新增：与下一个条件的连接类型（AND/OR）
+
   // int left_is_attr;              ///< TRUE if left-hand side is an attribute
   //                                ///< 1时，操作符左边是属性名，0时，是属性值
   // Value          left_value;     ///< left-hand side value if left_is_attr = FALSE

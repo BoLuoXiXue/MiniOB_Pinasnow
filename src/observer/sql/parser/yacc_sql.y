@@ -115,6 +115,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         FROM
         WHERE
         AND
+        OR
         SET
         ON
         LOAD
@@ -147,6 +148,8 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         HAVING
         ORDER
         ASC
+        EXISTS
+        IN
 
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
 // Plain Old Data（POD），即“纯老式数据”，指的是符合C语言风格的简单数据结构类型，在内存中的布局是连续且可预测的，类似于C语言中的结构体（struct）或联合体（union），没有 C++ 引入的各种复杂特性
@@ -719,6 +722,13 @@ expression:
     | expression '/' expression {
       $$ = create_arithmetic_expression(ArithmeticExpr::Type::DIV, $1, $3, sql_string, &@$);
     }
+    // 新增子查询表达式的支持
+    | LBRACE select_stmt RBRACE {
+      // 子查询表达式（用于WHERE， 如 col = (select ...)）
+      // 传入 ParsedSqlNode 指针，表示子查询
+      $$ = new UnboundSubQueryExpr($2);
+      $$->set_name(token_name(sql_string, &@$));
+    }
     | LBRACE expression RBRACE {
       $$ = $2;
       $$->set_name(token_name(sql_string, &@$));
@@ -870,13 +880,26 @@ condition_list:
     }
     | condition {
       $$ = new vector<ConditionSqlNode>;
-      // condition 包含 unique_ptr 成员变量，无法拷贝只能移动，所以这里使用 std::move
+      // 单个条件，或者第一个条件，标记为 FIRSTCOND
+      $1->conjunction = ConditionConjunction::FIRSTCOND;
+      // 含 unique_ptr 成员变量的对象不能拷贝只能移动
       $$->emplace_back(std::move(*$1));
       delete $1;
     }
     | condition AND condition_list {
       $$ = $3;
-      $$->emplace_back(std::move(*$1));
+      // 标记当前条件使用 AND 连接到下一个条件
+      $1->conjunction = ConditionConjunction::AND;
+      // 注意将新的条件插入到 vector 开头，维持正确的顺序
+      $$->emplace($$->begin(), std::move(*$1));
+      delete $1;
+    }
+    // 新增 OR 连接
+    | condition OR condition_list {
+      $$ = $3;
+      // 标记当前条件使用 OR 连接到下一个条件
+      $1->conjunction = ConditionConjunction::OR;
+      $$->emplace($$->begin(), std::move(*$1));
       delete $1;
     }
     ;
@@ -891,6 +914,36 @@ condition:
       // 设置左右表达式
       $$->left_expr = unique_ptr<Expression>($1);
       $$->right_expr = unique_ptr<Expression>($3);
+    }
+    // 限定 IN/NOT IN/EXISTS/NOT EXISTS 后面只能跟子查询，所以不采用后面也是 expression 的解析方式。
+    | expression IN LBRACE select_stmt RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = IN_OP;
+      $$->left_expr = unique_ptr<Expression>($1);
+      // 将 select_stmt 包装为 UnboundSubQueryExpr
+      $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($4));
+    }
+    | expression NOT IN LBRACE select_stmt RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = NOT_IN_OP;
+      $$->left_expr = unique_ptr<Expression>($1);
+      $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($5));
+    }
+    | EXISTS LBRACE select_stmt RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = EXISTS_OP;
+      $$->left_expr = nullptr;  // EXISTS 没有左表达式
+      $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($3));
+    }
+    | NOT EXISTS LBRACE select_stmt RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = NOT_EXISTS_OP;
+      $$->left_expr = nullptr;
+      $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($4));
     }
     ;
 

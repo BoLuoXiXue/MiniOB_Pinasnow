@@ -65,4 +65,8 @@ private:
 
   // TODO: remove this and add CBO rules
   bool can_use_hash_join(JoinLogicalOperator &logical_oper);
+
+
+  // 检查表达式是否为 SubQueryExpr，如果是则为其创建物理算子
+  RC create_subquery_physical_operator(Expression *expr, Session *session);
 };

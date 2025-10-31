@@ -39,6 +39,7 @@ enum class ExprType
   STAR,                 ///< 星号，表示所有字段，即 select * from ...
   UNBOUND_FIELD,        ///< 未绑定的字段，需要在resolver阶段解析为FieldExpr
   UNBOUND_AGGREGATION,  ///< 未绑定的聚合函数，需要在resolver阶段解析为AggregateExpr
+  UNBOUND_SUBQUERY,     ///< 未绑定的子查询表达式，需要在resolver阶段解析为 SubQueryExpr
 
   FIELD,        ///< 字段。在实际执行时，根据行数据内容提取对应字段的值
   VALUE,        ///< 常量值
@@ -48,6 +49,7 @@ enum class ExprType
   ARITHMETIC,   ///< 算术运算
   AGGREGATION,  ///< 聚合运算
   FUNCTION,     ///< 函数运算
+  SUBQUERY,      ///< 子查询表达式
 };
 
 /**
@@ -591,4 +593,151 @@ private:
   FunctionExpr::Type     func_type_;  ///< 函数名称
   unique_ptr<Expression> child_;      ///< 函数参数表达式
   Value                  additional_param_; ///< 函数的附加参数，比如 ROUND 的小数位数，DATE_FORMAT 的格式字符串
+};
+
+/**
+ * @brief 未绑定的子查询表达式（语法解析阶段创建）
+ * @ingroup Expression
+ * @details 在语法解析阶段创建，仅包含 ParsedSqlNode，
+ * 在表达式绑定阶段会被转换为 SubQueryExpr
+ */
+class UnboundSubQueryExpr : public Expression
+{
+public:
+  explicit UnboundSubQueryExpr(ParsedSqlNode *parsed_sql_node);
+  explicit UnboundSubQueryExpr(unique_ptr<ParsedSqlNode> parsed_sql_node);
+  virtual ~UnboundSubQueryExpr() = default;
+
+  // 复制函数仅用于占位，实际不会调用，不支持复制
+  unique_ptr<Expression> copy() const override;
+
+  ExprType type() const override { return ExprType::UNBOUND_SUBQUERY; }
+  AttrType value_type() const override { return AttrType::UNDEFINED; }
+
+  // 未绑定状态下不能获取值
+  RC get_value(const Tuple &tuple, Value &value) const override { return RC::INTERNAL; }
+
+  /**
+   * @brief 获取解析后的 SQL 节点
+   */
+  ParsedSqlNode *parsed_sql_node() const { return parsed_sql_node_.get(); }
+
+  /**
+   * @brief 释放并返回 ParsedSqlNode 的所有权
+   * @details 在绑定阶段使用，转移所有权给 SubQueryExpr
+   */
+  unique_ptr<ParsedSqlNode> release_parsed_sql_node() { return std::move(parsed_sql_node_); }
+
+private:
+  unique_ptr<ParsedSqlNode> parsed_sql_node_;  ///< 解析后的 SQL 节点
+};
+
+// 前向声明
+class SelectStmt;
+class LogicalOperator;
+class PhysicalOperator;
+
+/**
+ * @brief 子查询表达式（表达式绑定阶段创建）
+ * @ingroup Expression
+ * @details 在表达式绑定阶段创建，包含 SelectStmt、LogicalOperator 和 PhysicalOperator
+ * 用于在 WHERE 子句中执行子查询
+ */
+class SubQueryExpr : public Expression
+{
+public:
+  SubQueryExpr() = default;
+  explicit SubQueryExpr(SelectStmt* select_stmt);
+  // 若在头文件中使用 = default，编译器会在这里生成析构函数的实现，而此时 LogicalOperator 和 PhysicalOperator 是不完整类型（只有前向声明），导致编译错误
+  virtual ~SubQueryExpr();
+
+  unique_ptr<Expression> copy() const override;
+
+  ExprType type() const override { return ExprType::SUBQUERY; }
+  AttrType value_type() const override;
+
+  /**
+   * @brief 获取子查询的值
+   * @details 执行子查询的物理算子，获取结果
+   */
+  RC get_value(const Tuple &tuple, Value &value) const override;
+
+  /**
+   * @brief 尝试在没有 tuple 的情况下获取子查询的值
+   * @details 对于不相关子查询，可以在绑定阶段预先执行
+   */
+  RC try_get_value(Value &value) const override;
+
+  // ==================== 成员访问接口 ====================
+
+  /**
+   * @brief 获取子查询的 SelectStmt
+   */
+  SelectStmt *select_stmt() const { return select_stmt_.get(); }
+
+  /**
+   * @brief 设置子查询的 SelectStmt
+   * @details 在表达式绑定阶段调用
+   */
+  void set_select_stmt(unique_ptr<SelectStmt> stmt);
+
+  /**
+   * @brief 获取子查询的逻辑算子
+   */
+  LogicalOperator *logical_operator() const { return logical_operator_.get(); }
+
+  /**
+   * @brief 设置子查询的逻辑算子
+   * @details 在逻辑计划生成阶段调用
+   */
+  void set_logical_operator(unique_ptr<LogicalOperator> oper);
+
+  /**
+   * @brief 获取子查询的物理算子
+   */
+  PhysicalOperator *physical_operator() const { return physical_operator_.get(); }
+
+  /**
+   * @brief 设置子查询的物理算子
+   * @details 在物理计划生成阶段调用
+   */
+  void set_physical_operator(unique_ptr<PhysicalOperator> oper);
+
+  // ==================== 子查询特性 ====================
+
+  /**
+   * @brief 判断是否为关联子查询
+   * @details 关联子查询引用了外层查询的字段
+   */
+  // bool is_correlated() const { return is_correlated_; }
+
+  /**
+   * @brief 设置是否为关联子查询
+   */
+  // void set_correlated(bool correlated) { is_correlated_ = correlated; }
+
+  /**
+   * @brief 设置外层查询的 Tuple（用于关联子查询）
+   */
+  void set_outer_tuple(const Tuple *tuple) { outer_tuple_ = tuple; }
+
+  /**
+   * @brief 获取外层查询的 Tuple
+   */
+  const Tuple *outer_tuple() const { return outer_tuple_; }
+
+  /**
+   * @brief 获取子查询返回的列数
+   * @details 用于验证 IN/NOT IN 子查询只能返回一列
+   */
+  int column_count() const;
+
+private:
+  unique_ptr<SelectStmt>       select_stmt_;        ///< 绑定后的 SELECT 语句
+  unique_ptr<LogicalOperator>  logical_operator_;   ///< 子查询的逻辑算子
+  unique_ptr<PhysicalOperator> physical_operator_;  ///< 子查询的物理算子
+
+  // 不用区分是否是关联子查询
+  // bool         is_correlated_ = false;    ///< 是否为关联子查询
+  const Tuple *outer_tuple_   = nullptr;  ///< 外层查询的当前 Tuple（用于关联子查询）
 };

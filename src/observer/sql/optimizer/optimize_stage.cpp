@@ -113,8 +113,10 @@ RC OptimizeStage::rewrite(unique_ptr<LogicalOperator> &logical_operator)
   RC rc = RC::SUCCESS;
 
   bool change_made = false;
+  // 如果发生改变，则继续重写，直到不再发生改变为止
   do {
     change_made = false;
+    // 调用 rewriter_ 中的 rewrite 对逻辑计划进行重写
     rc          = rewriter_.rewrite(logical_operator, change_made);
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to do expression rewrite on logical plan. rc=%s", strrc(rc));
