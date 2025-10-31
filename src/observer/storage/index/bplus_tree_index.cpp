@@ -357,3 +357,62 @@ RC BplusTreeIndexScanner::destroy()
   delete this;
   return RC::SUCCESS;
 }
+
+RC BplusTreeIndex::get_entry(const char *key, int key_len, std::list<RID> &rids)
+{
+  if (!inited_) {
+    return RC::FILE_NOT_OPENED;
+  }
+  // 直接调用B+树处理器的get_entry方法
+  return index_handler_.get_entry(key, key_len, rids);
+}
+
+RC BplusTreeIndex::check_unique_conflict(const Record &new_record, const Record &old_record)
+{
+  // 1. 如果当前索引不是唯一索引，则永远不会有冲突。
+  if (!index_meta_.is_unique()) {
+    return RC::SUCCESS;
+  }
+
+  // 2. 从更新后的记录(new_record)中构建出索引键。
+  //    这里我们复用已有的私有辅助函数 build_key_buffer。
+  std::vector<char> key_buffer(attr_length_);
+  build_key_buffer(new_record.data(), key_buffer);
+
+  // 3. 使用构建出的键去索引中查找，看是否存在对应的条目。
+  std::list<RID> existing_rids;
+  RC rc = index_handler_.get_entry(key_buffer.data(), attr_length_, existing_rids);
+
+  if (rc == RC::RECORD_NOT_EXIST) {
+    // 4. 如果键不存在，说明可以安全地更新，没有冲突。
+    return RC::SUCCESS;
+  } else if (rc == RC::SUCCESS) {
+    // 5. 如果键确实存在，需要进行关键判断：
+    //    这个已存在的键是属于另一条记录（真正的冲突），
+    //    还是仅仅属于我们正在更新的这一条记录（不是冲突）。
+
+    if (existing_rids.empty()) {
+      // 这种情况不应该发生（成功但列表为空），但作为防御性编程，我们返回成功。
+      return RC::SUCCESS;
+    }
+
+    // 检查找到的RID列表。
+    // 只要列表中存在一个不等于 old_record.rid() 的RID，就意味着
+    // new_record 的键与一个“外部”记录冲突了。
+    for (const auto& rid : existing_rids) {
+      if (rid != old_record.rid()) {
+        LOG_TRACE("Unique key conflict detected. New key conflicts with another existing record.", "index", index_meta_.name());
+        return RC::RECORD_DUPLICATE_KEY; // 发现冲突！
+      }
+    }
+
+    // 如果列表中的所有RID都等于 old_record.rid()，说明新键只是和自己“冲突”，这是允许的。
+    // (例如 UPDATE t SET a2 = 10 WHERE a1 = 3;  -- a1是唯一键，值未变)
+    return RC::SUCCESS;
+
+  } else {
+    // 6. 如果在查找过程中发生了其他错误，直接将错误返回。
+    LOG_WARN("Error occurred during unique key check.", "rc", strrc(rc));
+    return rc;
+  }
+}

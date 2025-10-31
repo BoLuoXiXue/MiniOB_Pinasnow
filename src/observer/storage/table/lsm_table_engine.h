@@ -65,10 +65,12 @@ public:
   RC     init() override { return RC::UNIMPLEMENTED; }
 
   RC     drop_physical_files() override;
+  const std::vector<Index *>& get_indexes() const override { return empty_indexes_; }
 
 private:
   Db              *db_;
   Table           *table_;
   ObLsm           *lsm_;
   atomic<uint64_t> inc_id_{0};
+  static const std::vector<Index *> empty_indexes_; 
 };

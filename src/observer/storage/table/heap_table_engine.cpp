@@ -575,34 +575,49 @@ RC HeapTableEngine::update_record_inplace(const Record &record)
 
 RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
 {
-  // 步骤 1: 直接调用私有辅助函数删除旧索引条目。
-  // 第三个参数为 `false`，表示即使某个索引中找不到对应条目也不报错。
-  RC rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
+  RC rc = RC::SUCCESS;
+
+  // ===================== 阶段一：前置检查 (Pre-check) =====================
+  // 在执行任何实际的写操作之前，遍历所有索引，调用它们通用的检查接口。
+  for (Index *index : indexes_) {
+    // 调用每个索引自己的`check_unique_conflict`实现。
+    rc = index->check_unique_conflict(new_record, old_record);
+    if (rc != RC::SUCCESS) {
+      // 如果任何一个索引报告冲突(RC::RECORD_DUPLICATE_KEY)或其他错误，
+      // 立即中止整个更新操作，并返回错误码。
+      // 此时数据库状态完全没有被修改，是绝对安全的。
+      return rc;
+    }
+  }
+
+  // ===================== 阶段二：执行 (Execution) =====================
+  // 只有当所有检查都通过后，才开始真正地修改数据。
+
+  // 步骤 1: 删除旧记录对应的所有索引条目。
+  rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
     return rc;
   }
 
-  // 步骤 2: 执行原地数据更新。
-  // 关键：我们使用 new_record 的数据，但是必须在 old_record 的物理位置（RID）上进行更新。
-  // 因此，我们创建一个 new_record 的副本，并将其 RID 设置为 old_record 的 RID。
+  // 步骤 2: 原地更新数据行本身。
   Record record_for_update = new_record;
   record_for_update.set_rid(old_record.rid());
 
   rc = update_record_inplace(record_for_update);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to perform in-place update after deleting index entries.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 在一个真正的数据库中，这里需要复杂的事务回滚逻辑（例如，重新插入刚才删除的旧索引）。
+    // 理论上这里需要事务回滚（比如重新插入刚刚删除的旧索引）。
     // 在当前框架下，我们只能返回错误。
     return rc;
   }
 
-  // 步骤 3: 使用 new_record 的值和原始的 RID 插入所有新索引条目。
-  // 我们使用已有的 insert_entry_of_indexes 辅助函数。
+  // 步骤 3: 为新记录插入所有索引条目。
+  // 由于我们已经做了前置检查，这一步预期不会因为唯一键冲突而失败。
   rc = insert_entry_of_indexes(new_record.data(), old_record.rid());
   if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to insert new index entries after in-place update.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 同样，这里需要事务回滚（删除新数据，恢复旧数据和旧索引）。
+    LOG_ERROR("Failed to insert new index entries after in-place update. This should not happen after pre-check.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 同样，这里需要事务回滚。
     return rc;
   }
 

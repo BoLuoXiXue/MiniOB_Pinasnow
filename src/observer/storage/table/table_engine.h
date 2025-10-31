@@ -74,6 +74,7 @@ public:
    * @brief 删除此存储引擎管理的所有物理文件（例如数据、索引文件）
    */
   virtual RC     drop_physical_files()                                                       = 0;
+  virtual const std::vector<Index *>& get_indexes() const                                    = 0;
 
 protected:
   TableMeta *table_meta_ = nullptr;

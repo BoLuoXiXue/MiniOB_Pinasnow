@@ -55,6 +55,7 @@ public:
   RC init() override;
 
   RC drop_physical_files() override;
+  const std::vector<Index *>& get_indexes() const override { return indexes_; }
 
 private:
   RC insert_entry_of_indexes(const char *record, const RID &rid);

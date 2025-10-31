@@ -41,6 +41,9 @@ public:
 
   RC insert_entry(const char *record, const RID *rid) override;
   RC delete_entry(const char *record, const RID *rid) override;
+  RC get_entry(const char *key, int key_len, std::list<RID> &rids) override;
+
+  RC check_unique_conflict(const Record &new_record, const Record &old_record) override;
 
   /**
    * 扫描指定范围的数据
@@ -49,6 +52,9 @@ public:
       int right_len, bool right_inclusive) override;
 
   RC sync() override;
+  
+  // 从 private 改为 public，以便 UpdatePhysicalOperator 可以调用它来构建用于内部检查的键
+  void build_key_buffer(const char *record, std::vector<char> &buffer) const;
 
 private:
   bool expand_scan_key(const char *key,
@@ -58,8 +64,6 @@ private:
       const char *&expanded_key,
       int &expanded_len) const;
   void write_bound_value(const FieldMeta &field_meta, bool is_left_bound, char *dest) const;
-
-  void build_key_buffer(const char *record, std::vector<char> &buffer) const;
 
   bool             inited_ = false;
   Table           *table_  = nullptr;

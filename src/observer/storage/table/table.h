@@ -117,6 +117,8 @@ public:
    */
   RC visit_record(const RID &rid, function<bool(Record &)> visitor);
 
+  TableEngine* engine() const { return engine_.get(); }
+
 public:
   int32_t     table_id() const { return table_meta_.table_id(); }
   const char *name() const;

@@ -96,6 +96,25 @@ public:
    */
   virtual RC sync() = 0;
 
+  /**
+   * @brief 检查一次更新操作是否会违反唯一性约束
+   * @details
+   * 在执行更新前调用此函数。它会检查 new_record 的键是否存在于索引中。
+   * 如果存在，它还会进一步判断该键是否属于正在被更新的 old_record。
+   * 只有当新键与一个完全不同的记录冲突时，才返回 DUPLICATE_KEY 错误。
+   *
+   * @param new_record 更新后的记录。
+   * @param old_record 更新前的原始记录（主要用于获取其RID）。
+   * @return RC::SUCCESS 如果没有冲突。
+   * @return RC::RECORD_DUPLICATE_KEY 如果存在唯一性冲突。
+   * @return 其他错误码表示查询过程中发生错误。
+   */
+  virtual RC check_unique_conflict(const Record &new_record, const Record &old_record) = 0;
+
+  virtual RC get_entry(const char *key, int key_len, std::list<RID> &rids) = 0;
+
+  const std::vector<const FieldMeta *> &get_field_metas() const { return field_metas_; }
+
 protected:
   RC init(const IndexMeta &index_meta, const std::vector<const FieldMeta *> &field_metas);
 
