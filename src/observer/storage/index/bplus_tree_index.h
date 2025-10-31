@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include <vector>
+#include <list>
 
 #include "storage/index/bplus_tree.h"
 #include "storage/index/index.h"
@@ -41,6 +42,15 @@ public:
 
   RC insert_entry(const char *record, const RID *rid) override;
   RC delete_entry(const char *record, const RID *rid) override;
+
+  /**
+   * @brief 检查唯一键是否存在（用于唯一索引约束验证）
+   * @param key 要检查的键
+   * @param key_len 键的长度
+   * @param existing_rids 返回找到的RID列表
+   * @return RC::SUCCESS 如果找到了键；RC::RECORD_NOT_EXIST 如果键不存在；其他错误代码
+   */
+  RC check_unique_key(const char *key, int key_len, std::list<RID> &existing_rids);
 
   /**
    * 扫描指定范围的数据

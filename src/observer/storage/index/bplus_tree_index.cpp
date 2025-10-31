@@ -157,12 +157,16 @@ RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
     std::list<RID> existing_rids;
     RC rc = index_handler_.get_entry(key_buffer.data(), attr_length_, existing_rids);
     
+    LOG_TRACE("Unique index %s: checking key, get_entry rc=%s, existing_rids_count=%zu, inserting_rid=%s",
+              index_meta_.name(), strrc(rc), existing_rids.size(), rid->to_string().c_str());
+    
     if (rc == RC::SUCCESS && !existing_rids.empty()) {
       // 如果找到已存在的键，返回重复键错误
       LOG_TRACE("Duplicate key found in unique index %s", index_meta_.name());
       return RC::RECORD_DUPLICATE_KEY;
     } else if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
       // 查询过程中出错
+      LOG_WARN("Error during unique key check in index %s: rc=%s", index_meta_.name(), strrc(rc));
       return rc;
     }
   }
@@ -175,6 +179,11 @@ RC BplusTreeIndex::delete_entry(const char *record, const RID *rid)
   std::vector<char> key_buffer(attr_length_);
   build_key_buffer(record, key_buffer);
   return index_handler_.delete_entry(key_buffer.data(), rid);
+}
+
+RC BplusTreeIndex::check_unique_key(const char *key, int key_len, std::list<RID> &existing_rids)
+{
+  return index_handler_.get_entry(key, key_len, existing_rids);
 }
 
 IndexScanner *BplusTreeIndex::create_scanner(
