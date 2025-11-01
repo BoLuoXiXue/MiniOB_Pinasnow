@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details. */
 // 在 lsm_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
 #include <filesystem>
 
+const std::vector<Index *> LsmTableEngine::empty_indexes_{};
+
 RC LsmTableEngine::insert_record(Record &record)
 {
   RC rc = RC::SUCCESS;
