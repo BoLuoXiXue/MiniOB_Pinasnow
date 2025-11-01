@@ -216,7 +216,13 @@ public:
     cell.reset();
     const char *field_data = this->record_->data() + field_meta->offset();
 
+    // ------------------- [BEGIN 兼容性修复 缺陷 1] -------------------
+    // 缺陷: 原始代码 没有 'else' 块, 导致 TEXTS 类型穿透
+    //       并错误执行了 cell.set_data, 导致崩溃。
+    // 修复: 将 LOB 和非 LOB 逻辑用 if-else 隔离。
+    
     if (field_meta->type() == AttrType::TEXTS) {
+      // [新逻辑]: 仅用于 TEXTS
       if (lob_handler_ == nullptr) {
         LOG_WARN("lob handler is not initialized when reading text field. table=%s",
             table_ != nullptr ? table_->name() : "unknown");
@@ -225,7 +231,7 @@ public:
 
       const LobRef &lob_ref = *reinterpret_cast<const LobRef *>(field_data);
       if (!lob_ref_valid(lob_ref) || lob_ref.length == 0) {
-        cell.set_text("", 0);
+        cell.set_text("", 0); 
         return RC::SUCCESS;
       }
 
@@ -236,6 +242,7 @@ public:
 
       vector<char> buffer;
       buffer.resize(lob_ref.length);
+      
       RC rc = lob_handler_->get_data(lob_ref.offset, lob_ref.length, buffer.data());
       if (rc != RC::SUCCESS) {
         LOG_WARN("failed to read lob data. offset=%ld length=%u rc=%d", lob_ref.offset, lob_ref.length, rc);
@@ -244,11 +251,22 @@ public:
 
       cell.set_text(buffer.data(), static_cast<int>(buffer.size()));
       return RC::SUCCESS;
-    }
+    
+    } else { 
+      // [保留的原有逻辑]: 你的所有其他数据类型 (int, char, float...) 
+      // 将 100% 执行此处的原有代码。
+      cell.set_type(field_meta->type());
+      cell.set_data(const_cast<char *>(field_data), field_meta->len());
+      return RC::SUCCESS;
 
+    } // [修复] 结束 else
+    // -------------------- [END 兼容性修复 缺陷 1] --------------------
+
+    /* [修复] 原始的 'fall-through' 逻辑已被移入 'else' 块中
     cell.set_type(field_meta->type());
     cell.set_data(const_cast<char *>(field_data), field_meta->len());
     return RC::SUCCESS;
+    */
   }
 
   RC spec_at(int index, TupleCellSpec &spec) const override

@@ -15,6 +15,7 @@
 #include "storage/index/index.h"
 #include "storage/index/bplus_tree_index.h"
 #include <set>
+#include "storage/record/lob_handler.h"
 
 // 旧构造函数：单字段更新（向后兼容）
 UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
@@ -130,24 +131,96 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     // 阶段三：执行 (Execution) - 只有在验证通过后才执行
     for (const auto& rid : target_rids_) {
         Record old_record;
-        // get_record 不会失败，因为我们在验证阶段已经成功获取过了
-        table_->get_record(rid, old_record);
+        // get_record ->
+        // 返回包含原始 LobRef 的副本，这正是我们需要的。
+        rc = table_->get_record(rid, old_record);
+        if (rc != RC::SUCCESS) {
+             LOG_ERROR("Update failed: could not read old record.", "rid", rid.to_string().c_str(), "rc", strrc(rc));
+             return rc;
+        }
 
         Record new_record;
         new_record.copy_data(old_record.data(), old_record.len());
-        
+        new_record.set_rid(rid); 
+
+        // ------------------- [BEGIN 兼容性修复 缺陷 2] -------------------
+        // 缺陷: `new_record.set_field` 
+        //       对 TEXTS 类型是错误的。
+        // 修复: 模仿 `table.cpp` 的 LOB-aware 逻辑，
+        //       并为所有其他类型保留原有逻辑。
+
+        // [修复] 将 lob_handler 的获取移动到循环内部，
+        // 并且只在需要时 (即更新 TEXT 时) 才获取。
+        LobFileHandler *lob_handler = nullptr; 
+
         for (const auto& field_info : update_fields_) {
-            new_record.set_field(field_info.field->offset(), field_info.field->len(), field_info.value.data(), field_info.value.length());
+            const FieldMeta* field = field_info.field;
+            const Value& value = field_info.value;
+
+            if (field->type() == AttrType::TEXTS) {
+                // [新逻辑]: 仅用于 TEXTS
+                
+                // [修复] 在第一次需要时才获取 LOB 处理器
+                if (lob_handler == nullptr) {
+                    lob_handler = table_->lob_handler();
+                    if (lob_handler == nullptr) {
+                        LOG_WARN("LOB handler is missing during TEXT update");
+                        return RC::INTERNAL;
+                    }
+                }
+
+                // 1. 获取要写入的 LOB 数据
+                string text_data = value.get_string(); 
+                if (text_data.size() > TEXT_MAX_LENGTH) {
+                    LOG_WARN("text data exceeds max length");
+                    return RC::INVALID_ARGUMENT;
+                }
+
+                // 2. 将新数据写入 LOB 文件
+                int64_t new_offset = -1;
+                uint32_t new_length = 0;
+                
+                if (!text_data.empty()) {
+                    new_length = static_cast<uint32_t>(text_data.size());
+                    rc = lob_handler->insert_data(new_offset, new_length, text_data.data());
+                    if (rc != RC::SUCCESS) {
+                        LOG_WARN("failed to insert new LOB data", "rc", strrc(rc));
+                        return rc;
+                    }
+                }
+
+                // 3. 创建新的 LobRef
+                LobRef new_lob_ref = make_lob_ref(new_offset, new_length);
+
+                // 4. 将 *新 LobRef* (16字节) 写入 new_record 缓冲区
+                if (field->offset() + static_cast<int>(LOB_REF_SIZE) > new_record.len()) {
+                    LOG_ERROR("LOB ref overflows record buffer");
+                    return RC::INTERNAL;
+                }
+                memcpy(new_record.data() + field->offset(), &new_lob_ref, LOB_REF_SIZE);
+
+            } else {
+                // [保留的原有逻辑]: 你的所有其他数据类型 (int, char, float...) 
+                // 将 100% 执行此处的原有 set_field 逻辑。
+                rc = new_record.set_field(field->offset(), field->len(), value.data(), value.length());
+                if (rc != RC::SUCCESS) {
+                    LOG_WARN("Failed to set non-LOB field during update", "rc", strrc(rc));
+                    return rc;
+                }
+            }
         }
+        // -------------------- [END 修复 缺陷 2] --------------------
         
-        // 此时的更新预期不会失败，因为我们已经做了前置检查
+        // 此时的 'new_record' 包含了正确的新 LobRef (用于 LOB 字段)
+        // 'old_record' 包含了旧的 LobRef。
+        
+        // 调用事务层 -> table -> engine
         rc = trx_->update_record(table_, old_record, new_record);
         if (rc != RC::SUCCESS) {
             // 如果这里仍然失败，说明可能存在并发问题或其他未预料的错误
             LOG_ERROR("Update failed during execution phase after successful validation.", "rc", strrc(rc));
             return rc;
         }
-        
         updated_rows_++;
     }
 
