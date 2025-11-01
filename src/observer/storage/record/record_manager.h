@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "common/lang/bitmap.h"
 #include "common/lang/sstream.h"
+#include "common/lang/vector.h"
 #include "storage/buffer/disk_buffer_pool.h"
 #include "storage/common/chunk.h"
 #include "storage/record/record.h"
@@ -29,6 +30,7 @@ class RecordPageHandler;
 class LogHandler;
 class Trx;
 class Table;
+class TableMeta;
 
 /**
  * @brief 这里负责管理在一个文件上表记录(行)的组织/管理
@@ -427,6 +429,10 @@ private:
   StorageFormat          storage_format_;
   TableMeta             *table_meta_;
   LobFileHandler        *lob_handler_ = nullptr;
+  vector<const FieldMeta *> text_fields_;
+
+private:
+  void release_lob_for_record(const Record &record);
 };
 
 /**

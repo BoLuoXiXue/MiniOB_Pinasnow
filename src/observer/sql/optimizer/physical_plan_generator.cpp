@@ -342,9 +342,9 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique
     return rc;
   }
 
-  // 2. 创建 UpdatePhysicalOperator
+  // 2. 创建 UpdatePhysicalOperator，使用新的多字段构造函数
   auto update_phy_oper = make_unique<UpdatePhysicalOperator>(
-      update_oper.table(), update_oper.updated_field(), update_oper.new_value());
+      update_oper.table(), update_oper.update_fields());
 
   // 3. 将子物理计划设置为其子节点
   update_phy_oper->add_child(std::move(child_physical_oper));

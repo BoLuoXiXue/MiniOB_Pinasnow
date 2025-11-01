@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/date_type.h"
 #include "common/type/vector_type.h"
 #include "common/type/null_type.h"
+#include "common/type/text_type.h"
 
 // Todo: 实现新数据类型
 // 添加 date 和 null 类型的 DataType 实例
@@ -28,5 +29,7 @@ array<unique_ptr<DataType>, static_cast<int>(AttrType::MAXTYPE)> DataType::type_
     make_unique<VectorType>(),
     make_unique<DataType>(AttrType::BOOLEANS),
     make_unique<DateType>(),
-    make_unique<NullType>()
+    make_unique<NullType>(),   
+    make_unique<TextType>(),
+
 };

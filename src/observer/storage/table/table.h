@@ -99,7 +99,10 @@ public:
   RC get_record(const RID &rid, Record &record);
 
   // TODO refactor
-  RC create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name);
+  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
+
+
+  RC drop_index(Trx *trx,const char *index_name);//已经匹配对应表，所以只需要考虑索引名
 
   RC get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode);
 
@@ -113,6 +116,8 @@ public:
    * @return RC
    */
   RC visit_record(const RID &rid, function<bool(Record &)> visitor);
+
+  TableEngine* engine() const { return engine_.get(); }
 
 public:
   int32_t     table_id() const { return table_meta_.table_id(); }

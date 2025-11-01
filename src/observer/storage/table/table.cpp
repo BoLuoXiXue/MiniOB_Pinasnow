@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/algorithm.h"
 #include "common/log/log.h"
 #include "common/global_context.h"
+#include "common/type/lob_ref.h"
 #include "storage/db/db.h"
 #include "storage/buffer/disk_buffer_pool.h"
 #include "storage/common/condition_filter.h"
@@ -111,7 +112,17 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
     return rc;
   }
 
-  // 确定表的存储引擎类型，并创建相应的存储引擎实例
+  if (lob_handler_ == nullptr) {
+    lob_handler_ = new LobFileHandler();
+  }
+
+  string lob_file = table_lob_file(base_dir, name);
+  rc              = lob_handler_->create_file(lob_file.c_str());
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to create lob file. file name=%s", lob_file.c_str());
+    return rc;
+  }
+
   if (table_meta_.storage_engine() == StorageEngine::HEAP) {
     engine_ = make_unique<HeapTableEngine>(&table_meta_, db_, this);
   } else if (table_meta_.storage_engine() == StorageEngine::LSM) {
@@ -151,14 +162,21 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
 
   db_       = db;
 
-  // // 加载数据文件，这一部分功能交给存储引擎去做
-  // RC rc = init_record_handler(base_dir);
-  // if (rc != RC::SUCCESS) {
-  //   LOG_ERROR("Failed to open table %s due to init record handler failed.", base_dir);
-  //   // don't need to remove the data_file
-  //   return rc;
-  // }
   RC rc = RC::SUCCESS;
+
+  if (lob_handler_ == nullptr) {
+    lob_handler_ = new LobFileHandler();
+  }
+
+  string lob_file = table_lob_file(base_dir, table_meta_.name());
+  rc              = lob_handler_->open_file(lob_file.c_str());
+  if (rc == RC::FILE_NOT_EXIST) {
+    rc = lob_handler_->create_file(lob_file.c_str());
+  }
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to open lob file. file name=%s, rc=%d", lob_file.c_str(), rc);
+    return rc;
+  }
 
   if (table_meta_.storage_engine() == StorageEngine::HEAP) {
     engine_ = make_unique<HeapTableEngine>(&table_meta_, db_, this);
@@ -282,6 +300,38 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
 
 RC Table::set_value_to_record(char *record_data, const Value &value, const FieldMeta *field)
 {
+  if (field->type() == AttrType::TEXTS) {
+    if (lob_handler_ == nullptr) {
+      LOG_WARN("lob handler is not initialized when setting text field. table=%s field=%s",
+          table_meta_.name(), field->name());
+      return RC::INTERNAL;
+    }
+
+    string text_data = value.get_string();
+    if (text_data.size() > TEXT_MAX_LENGTH) {
+      LOG_WARN("text data exceeds maximum length. table=%s field=%s length=%zu", table_meta_.name(), field->name(),
+          text_data.size());
+    
+      return RC::INVALID_ARGUMENT;
+    }
+
+    LobRef *lob_ref = reinterpret_cast<LobRef *>(record_data + field->offset());
+    if (text_data.empty()) {
+      *lob_ref = make_lob_ref(-1, 0);
+      return RC::SUCCESS;
+    }
+
+    int64_t offset = 0;
+    RC rc          = lob_handler_->insert_data(offset, static_cast<int64_t>(text_data.size()), text_data.data());
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to insert lob data. table=%s field=%s rc=%d", table_meta_.name(), field->name(), rc);
+      return rc;
+    }
+
+    *lob_ref = make_lob_ref(offset, static_cast<uint32_t>(text_data.size()));
+    return RC::SUCCESS;
+  }
+
   size_t       copy_len = field->len();
   const size_t data_len = value.length();
   if (field->type() == AttrType::CHARS) {
@@ -303,10 +353,20 @@ RC Table::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode m
   return engine_->get_chunk_scanner(scanner, trx, mode);
 }
 
-RC Table::create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name)
+RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
 {
-  return engine_->create_index(trx, field_meta, index_name);
+  return engine_->create_index(trx, field_metas, index_name, is_unique);
 }
+
+RC Table::drop_index(Trx *trx, const char *index_name)
+{
+  if (engine_ == nullptr) {
+    LOG_ERROR("Table engine is null when dropping index on table %s", table_meta_.name());
+    return RC::INTERNAL;
+  }
+  return engine_->drop_index(trx, index_name);
+}
+
 
 RC Table::delete_record(const Record &record)
 {
@@ -351,6 +411,30 @@ RC Table::drop_physical_files()
       rc = RC::FILE_REMOVE; // 更新返回码
     } else {
       LOG_INFO("Table meta file removed: %s", meta_file_path.c_str());
+    }
+  }
+
+  // 3. 删除与表关联的 LOB 文件,因为LOB不进bfp直接在这里管理。
+  if (db_ != nullptr) {
+    string lob_file_path = table_lob_file(db_->path().c_str(), name());
+    if (std::filesystem::exists(lob_file_path)) {
+      RC lob_rc = RC::SUCCESS;
+      if (lob_handler_ != nullptr) {
+        lob_rc = lob_handler_->remove_file(lob_file_path.c_str());
+      } else {
+        error_code ec;
+        std::filesystem::remove(std::filesystem::path(lob_file_path), ec);
+        if (ec) {
+          lob_rc = RC::FILE_REMOVE;
+        }
+      }
+
+      if (lob_rc != RC::SUCCESS) {
+        LOG_ERROR("Failed to remove lob file %s", lob_file_path.c_str());
+        rc = RC::FILE_REMOVE;
+      } else {
+        LOG_INFO("Lob file removed: %s", lob_file_path.c_str());
+      }
     }
   }
   

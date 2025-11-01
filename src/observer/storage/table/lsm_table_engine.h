@@ -10,6 +10,8 @@ See the Mulan PSL v2 for more details. */
 
 #pragma once
 
+#include <vector>
+
 #include "storage/table/table_engine.h"
 #include "storage/index/index.h"
 #include "storage/record/record_manager.h"
@@ -41,7 +43,17 @@ public:
   RC update_record_inplace(const Record &record) override { return RC::UNIMPLEMENTED; }
   RC get_record(const RID &rid, Record &record) override { return RC::UNIMPLEMENTED; }
 
-  RC create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name) override { return RC::UNIMPLEMENTED; }
+  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool unique) override
+  {
+    return RC::UNIMPLEMENTED;
+  }
+  RC drop_index(Trx *trx, const char *index_name) override
+  {
+    (void)trx;
+    (void)index_name;
+    return RC::UNSUPPORTED;
+  }
+  
   RC get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode) override;
   RC get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode mode) override { return RC::UNIMPLEMENTED; }
   RC visit_record(const RID &rid, function<bool(Record &)> visitor) override { return RC::UNIMPLEMENTED; }
@@ -53,10 +65,12 @@ public:
   RC     init() override { return RC::UNIMPLEMENTED; }
 
   RC     drop_physical_files() override;
+  const std::vector<Index *>& get_indexes() const override { return empty_indexes_; }
 
 private:
   Db              *db_;
   Table           *table_;
   ObLsm           *lsm_;
   atomic<uint64_t> inc_id_{0};
+  static const std::vector<Index *> empty_indexes_; 
 };

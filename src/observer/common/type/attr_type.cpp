@@ -12,8 +12,9 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/string.h"
 #include "common/type/attr_type.h"
 
-// 定义属性类型名称数组，顺序必须和 AttrType 枚举定义顺序一致，增加了 DATES 和 NULLS 两个类型
-const char *ATTR_TYPE_NAME[] = {"undefined", "chars", "ints", "floats", "vectors", "booleans", "dates", "nulls"};
+// 定义属性类型名称数组，顺序必须和 AttrType 枚举定义顺序一致，增加了 DATES 、 NULLS 、 TEXT 三个类型
+const char *ATTR_TYPE_NAME[] = {
+  "undefined", "chars", "ints", "floats", "vectors", "booleans", "dates", "nulls", "text"};
 
 const char *attr_type_to_string(AttrType type)
 {
@@ -40,5 +41,5 @@ bool is_numerical_type(AttrType type)
 
 bool is_string_type(AttrType type)
 {
-  return (type == AttrType::CHARS);
+  return (type == AttrType::CHARS || type == AttrType::TEXTS);
 }

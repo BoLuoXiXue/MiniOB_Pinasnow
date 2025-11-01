@@ -5,117 +5,167 @@
 #include "common/log/log.h"
 #include "common/sys/rc.h"
 #include "common/lang/vector.h"
+#include "common/type/lob_ref.h"
 
+#include <cstring>
+#include <string>
+
+#include "storage/table/table.h"
+#include "storage/table/table_engine.h"
+#include "storage/index/index.h"
+#include "storage/index/bplus_tree_index.h"
+#include <set>
+
+// 旧构造函数：单字段更新（向后兼容）
 UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
-    : table_(table),
-      updated_field_(field),
-      new_value_(std::move(value))
-{}
-
-RC UpdatePhysicalOperator::open(Trx *trx)
+    : table_(table)
 {
-  if (nullptr == trx) {
-    return RC::INVALID_ARGUMENT;
-  }
-  trx_ = trx;
-  updated_rows_ = 0;
-  executed_ = false; // 初始化执行状态
-  target_rids_.clear(); // 确保RID列表是空的
-
-  if (children_.empty() || children_.front() == nullptr) {
-    LOG_WARN("Update operator has no child");
-    return RC::INTERNAL;
-  }
-
-  // 【重要变更】：移除 set_read_write_mode 调用。
-  // 在新模式下，第一阶段的扫描是纯只读操作，用于收集RID。
-  // 我们不再需要提前请求写锁。
-  
-  return children_.front()->open(trx);
+  UpdateFieldInfo info;
+  info.field = field;
+  info.value = std::move(value);
+  update_fields_.push_back(std::move(info));
 }
+
+// 新构造函数：多字段更新
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> fields)
+    : table_(table), update_fields_(std::move(fields))
+{}
 
 RC UpdatePhysicalOperator::close()
 {
-  // 子算子已经在 next() 方法中被关闭，这里不再需要调用
-  // children_.front()->close()。
   LOG_INFO("Update completed", "updated_rows", updated_rows_);
-  // 直接返回成功即可
   return RC::SUCCESS;
+}
+
+RC UpdatePhysicalOperator::open(Trx *trx)
+{
+    if (nullptr == trx) {
+        return RC::INVALID_ARGUMENT;
+    }
+    trx_ = trx;
+    updated_rows_ = 0;
+    
+    // ------------------ 升级为三阶段执行模型 ------------------
+    
+    // 阶段一：物化 (Materialization) - 保持不变
+    if (children_.empty() || children_.front() == nullptr) {
+        LOG_WARN("Update operator has no child");
+        return RC::INTERNAL;
+    }
+
+    RC rc = children_.front()->open(trx);
+    if (rc != RC::SUCCESS) {
+        LOG_WARN("Failed to open child scanner for update", "rc", strrc(rc));
+        return rc;
+    }
+
+    std::vector<RID> target_rids_;
+    while (RC::SUCCESS == (rc = children_.front()->next())) {
+        Tuple *tuple = children_.front()->current_tuple();
+        if (nullptr == tuple) {
+            LOG_WARN("Child operator returned success but tuple is null");
+            children_.front()->close();
+            return RC::INTERNAL;
+        }
+        RowTuple *row_tuple = static_cast<RowTuple*>(tuple);
+        target_rids_.push_back(row_tuple->record().rid());
+    }
+
+    if (rc != RC::RECORD_EOF) {
+        LOG_WARN("Failed during record scanning phase", "rc", strrc(rc));
+        children_.front()->close();
+        return rc;
+    }
+
+    rc = children_.front()->close();
+    if (rc != RC::SUCCESS) {
+        LOG_WARN("Failed to close child scanner, resources may be leaked", "rc", strrc(rc));
+        return rc;
+    }
+
+    // ==================== 阶段二：验证 (Validation) - 新增逻辑 ====================
+    // 在实际执行任何更新之前，检查整个操作是否会违反唯一性约束。
+    for (Index *index : table_->engine()->get_indexes()) {
+        if (index->index_meta().is_unique()) {
+            std::set<std::string> new_keys; // 用于检查在本次UPDATE内部是否会产生重复
+
+            for (const auto& rid : target_rids_) {
+                Record old_record;
+                rc = table_->get_record(rid, old_record);
+                if (rc != RC::SUCCESS) return rc;
+
+                Record new_record;
+                rc = new_record.copy_data(old_record.data(), old_record.len());
+                if (rc != RC::SUCCESS) return rc;
+                
+                // 构建新记录
+                for (const auto& field_info : update_fields_) {
+                    // 修改 set_field 方法以支持 NULL 值
+                    new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
+                    if (RC::SUCCESS != rc) {
+                      LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
+                      return rc;
+                    }
+                }
+
+                // 检查新记录是否会与数据库中已存在的、且不是我们正在更新的其他记录冲突
+                rc = index->check_unique_conflict(new_record, old_record);
+                if (rc != RC::SUCCESS) {
+                    // 如果与数据库中已存在的其他记录冲突，则直接失败
+                    LOG_WARN("Update violates unique constraint with existing rows.", "rc", strrc(rc));
+                    return rc;
+                }
+
+                // 从新记录中构建索引键，并检查在本次UPDATE操作内部是否会导致冲突
+                std::vector<char> key_buffer;
+                static_cast<BplusTreeIndex*>(index)->build_key_buffer(new_record.data(), key_buffer);
+                std::string key_str(key_buffer.begin(), key_buffer.end());
+
+                if (new_keys.count(key_str)) {
+                    // 如果这个新键在本次UPDATE中已经被用过了，说明该操作本身会产生重复
+                    LOG_WARN("Update operation attempts to create duplicate keys within the same statement.");
+                    return RC::RECORD_DUPLICATE_KEY;
+                }
+                new_keys.insert(key_str);
+            }
+        }
+    }
+    // ==================== 验证阶段结束 ====================
+
+    // 阶段三：执行 (Execution) - 只有在验证通过后才执行
+    for (const auto& rid : target_rids_) {
+        Record old_record;
+        // get_record 不会失败，因为我们在验证阶段已经成功获取过了
+        table_->get_record(rid, old_record);
+
+        Record new_record;
+        new_record.copy_data(old_record.data(), old_record.len());
+        
+        for (const auto& field_info : update_fields_) {
+            new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
+            if (RC::SUCCESS != rc) {
+              LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
+              return rc;
+            }
+        }
+
+        // 此时的更新预期不会失败，因为我们已经做了前置检查
+        // / 在最底层是通过 new_record 的 data 指针和 len 直接覆盖旧记录的内容的，所以只要 new_record 符合 NULL 要求即可
+        rc = trx_->update_record(table_, old_record, new_record);
+        if (rc != RC::SUCCESS) {
+            // 如果这里仍然失败，说明可能存在并发问题或其他未预料的错误
+            LOG_ERROR("Update failed during execution phase after successful validation.", "rc", strrc(rc));
+            return rc;
+        }
+        
+        updated_rows_++;
+    }
+
+    return RC::SUCCESS;
 }
 
 RC UpdatePhysicalOperator::next()
 {
-  // 如果批处理已经执行过，直接返回结束信号
-  if (executed_) {
+    // 遵循InsertPhysicalOperator的模式，所有工作已在open()中完成。
     return RC::RECORD_EOF;
-  }
-  
-  // 标记为已执行，确保此函数体内的逻辑只运行一次
-  executed_ = true;
-
-  // ---------- 阶段一：物化 (Materialization) ----------
-  RC rc = RC::SUCCESS;
-  while (RC::SUCCESS == (rc = children_.front()->next())) {
-    Tuple *tuple = children_.front()->current_tuple();
-    if (nullptr == tuple) {
-      LOG_WARN("Child operator returned success but tuple is null");
-      children_.front()->close(); // 确保在出错时也关闭
-      return RC::INTERNAL;
-    }
-    
-    RowTuple *row_tuple = static_cast<RowTuple*>(tuple);
-    target_rids_.push_back(row_tuple->record().rid());
-  }
-  
-  // 检查扫描是否正常结束
-  if (rc != RC::RECORD_EOF) {
-    LOG_WARN("Failed during record scanning phase", "rc", strrc(rc));
-    children_.front()->close(); // 确保在出错时也关闭
-    return rc;
-  }
-  
-  // --- 新增代码：在这里关闭子算子以释放锁 ---
-  rc = children_.front()->close();
-  if (rc != RC::SUCCESS) {
-    LOG_WARN("Failed to close child scanner, resources may be leaked", "rc", strrc(rc));
-    return rc;
-  }
-  // --- 新增代码结束 ---
-
-  // ---------- 阶段二：执行 (Execution) ----------
-  for (const auto& rid : target_rids_) {
-    Record old_record;
-    
-    rc = table_->get_record(rid, old_record);
-    if (RC::SUCCESS != rc) {
-      LOG_ERROR("Failed to get record for update", "rid", rid.to_string().c_str(), "rc", strrc(rc));
-      return rc; 
-    }
-
-    Record new_record;
-    rc = new_record.copy_data(old_record.data(), old_record.len());
-    if (RC::SUCCESS != rc) {
-        LOG_WARN("Failed to copy record data", "rc", strrc(rc));
-        return rc;
-    }
-
-    // 修改 set_field 方法以支持 NULL 值
-    rc = new_record.set_field(*updated_field_, new_value_, table_->table_meta().field_num());
-
-    if (RC::SUCCESS != rc) {
-      LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
-      return rc;
-    }
-    
-    // 在最底层是通过 new_record 的 data 指针和 len 直接覆盖旧记录的内容的，所以只要 new_record 符合 NULL 要求即可
-    rc = trx_->update_record(table_, old_record, new_record);
-    if (RC::SUCCESS != rc) {
-      LOG_WARN("Failed to update a record in transaction", "rid", rid.to_string().c_str(), "rc", strrc(rc));
-      return rc;
-    }
-    
-    updated_rows_++;
-  }
-
-  return RC::RECORD_EOF;
 }

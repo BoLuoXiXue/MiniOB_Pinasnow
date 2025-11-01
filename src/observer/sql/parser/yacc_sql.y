@@ -88,6 +88,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         TABLE
         TABLES
         INDEX
+        UNIQUE
         CALC
         SELECT
         DESC
@@ -107,6 +108,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         FLOAT_T
         VECTOR_T
         DATE_T
+  TEXT_T
         HELP
         EXIT
         DOT //QUOTE
@@ -171,6 +173,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
   vector<JoinNode> *                           relation_list;
   vector<OrderByNode> *                        order_by_list;
   vector<string> *                           key_list;
+  vector<UpdateFieldValue> *                 update_list;
   char *                                     cstring;
   JoinNode *                                join_node;
   OrderByNode *                              order_by_node;
@@ -195,6 +198,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %destructor { delete $$; } <order_by_node>
 %destructor { delete $$; } <relation_with_alias>
 %destructor { delete $$; } <key_list>
+%destructor { delete $$; } <update_list>
 
 %token <number> NUMBER
 %token <floats> FLOAT
@@ -242,6 +246,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <condition_list>      having
 %type <cstring>             fields_terminated_by
 %type <cstring>             enclosed_by
+%type <update_list>         update_set_list
 %type <sql_node>            calc_stmt
 %type <sql_node>            select_stmt
 %type <sql_node>            insert_stmt
@@ -367,13 +372,25 @@ desc_table_stmt:
     ;
 
 create_index_stmt:    /*create index 语句的语法解析树*/
-    CREATE INDEX ID ON ID LBRACE ID RBRACE
+    CREATE INDEX ID ON ID LBRACE attr_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
       create_index.index_name = $3;
       create_index.relation_name = $5;
-      create_index.attribute_name = $7;
+      create_index.attribute_names.swap(*$7);
+      create_index.is_unique = false;
+      delete $7;
+    }
+    | CREATE UNIQUE INDEX ID ON ID LBRACE attr_list RBRACE
+    {
+      $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
+      CreateIndexSqlNode &create_index = $$->create_index;
+      create_index.index_name = $4;
+      create_index.relation_name = $6;
+      create_index.attribute_names.swap(*$8);
+      create_index.is_unique = true;
+      delete $8;
     }
     ;
 
@@ -444,7 +461,11 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      $$->length = $4;
+      if ($$->type == AttrType::TEXTS) {
+        $$->length = LOB_REF_SIZE;
+      } else {
+        $$->length = $4;
+      }
       $$->nullable = $6;
     }
     | ID type opt_null_def
@@ -452,7 +473,6 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      $$->length = 4;
       $$->nullable = $3;
     }
     ;
@@ -465,6 +485,7 @@ type:
     | FLOAT_T  { $$ = static_cast<int>(AttrType::FLOATS); }
     | VECTOR_T { $$ = static_cast<int>(AttrType::VECTORS); }
     | DATE_T   { $$ = static_cast<int>(AttrType::DATES); }
+  | TEXT_T   { $$ = static_cast<int>(AttrType::TEXTS); }
     ;
 primary_key:
     /* empty */
@@ -594,16 +615,38 @@ delete_stmt:    /*  delete 语句的语法解析树*/
     }
     ;
 update_stmt:      /*  update 语句的语法解析树*/
-    UPDATE ID SET ID EQ value where 
+    UPDATE ID SET update_set_list where 
     {
       $$ = new ParsedSqlNode(SCF_UPDATE);
       $$->update.relation_name = $2;
-      $$->update.attribute_name = $4;
-      $$->update.value = *$6;
-      if ($7 != nullptr) {
-        $$->update.conditions.swap(*$7);
-        delete $7;
+      if ($4 != nullptr) {
+        $$->update.update_list.swap(*$4);
+        delete $4;
       }
+      if ($5 != nullptr) {
+        $$->update.conditions.swap(*$5);
+        delete $5;
+      }
+    }
+    ;
+update_set_list:
+    ID EQ value
+    {
+      $$ = new vector<UpdateFieldValue>;
+      UpdateFieldValue field_value;
+      field_value.attribute_name = $1;
+      field_value.value = *$3;
+      $$->emplace_back(field_value);
+      delete $3;
+    }
+    | update_set_list COMMA ID EQ value
+    {
+      $$ = $1;
+      UpdateFieldValue field_value;
+      field_value.attribute_name = $3;
+      field_value.value = *$5;
+      $$->emplace_back(field_value);
+      delete $5;
     }
     ;
 select_stmt:        /*  select 语句的语法解析树*/

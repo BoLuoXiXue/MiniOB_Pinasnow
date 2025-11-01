@@ -126,30 +126,52 @@ RC HeapTableEngine::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadW
   return rc;
 }
 
-RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name)
+RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
 {
-  if (common::is_blank(index_name) || nullptr == field_meta) {
-    LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or attribute_name is blank", table_meta_->name());
+  if (common::is_blank(index_name) || field_metas.empty()) {
+    LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or field list is empty", table_meta_->name());
     return RC::INVALID_ARGUMENT;
+  }
+
+  for (const FieldMeta *field_meta : field_metas) {
+    if (field_meta == nullptr) {
+      LOG_INFO("Invalid field meta when creating index. table=%s, index=%s", table_meta_->name(), index_name);
+      return RC::INVALID_ARGUMENT;
+    }
+    if (field_meta->type() == AttrType::TEXTS) {
+      LOG_INFO("Cannot create index on TEXT column. table=%s, field=%s", table_meta_->name(), field_meta->name());
+      return RC::UNSUPPORTED;
+    }
   }
 
   IndexMeta new_index_meta;
 
-  RC rc = new_index_meta.init(index_name, *field_meta);
+  RC rc = new_index_meta.init(index_name, field_metas, is_unique);
   if (rc != RC::SUCCESS) {
-    LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s, field_name:%s", 
-             table_meta_->name(), index_name, field_meta->name());
+    LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s", table_meta_->name(), index_name);
     return rc;
   }
 
   // 创建索引相关数据
+  auto join_field_names = [&field_metas]() {
+    std::string names;
+    for (size_t i = 0; i < field_metas.size(); ++i) {
+      if (i != 0) {
+        names += ",";
+      }
+      names += field_metas[i]->name();
+    }
+    return names;
+  };
+
   BplusTreeIndex *index      = new BplusTreeIndex();
   string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
 
-  rc = index->create(table_, index_file.c_str(), new_index_meta, *field_meta);
+  rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
   if (rc != RC::SUCCESS) {
     delete index;
-    LOG_ERROR("Failed to create bplus tree index. file name=%s, rc=%d:%s", index_file.c_str(), rc, strrc(rc));
+    LOG_ERROR("Failed to create bplus tree index. table=%s, index=%s, fields=%s, file=%s, rc=%d:%s",
+        table_meta_->name(), index_name, join_field_names().c_str(), index_file.c_str(), rc, strrc(rc));
     return rc;
   }
 
@@ -157,8 +179,8 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
   RecordScanner *scanner = nullptr;
   rc = get_record_scanner(scanner, trx, ReadWriteMode::READ_ONLY);
   if (rc != RC::SUCCESS) {
-    LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s", 
-             table_meta_->name(), index_name, strrc(rc));
+      LOG_WARN("failed to create scanner while creating index. table=%s, index=%s, rc=%s",
+        table_meta_->name(), index_name, strrc(rc));
     return rc;
   }
 
@@ -188,7 +210,7 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
   TableMeta new_table_meta(*table_meta_);
   rc = new_table_meta.add_index(new_index_meta);
   if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
+  LOG_ERROR("Failed to add index (%s) on table (%s). error=%d:%s", index_name, table_meta_->name(), rc, strrc(rc));
     return rc;
   }
 
@@ -219,10 +241,105 @@ RC HeapTableEngine::create_index(Trx *trx, const FieldMeta *field_meta, const ch
     return RC::IOERR_WRITE;
   }
 
-  table_meta_->swap(new_table_meta);
+
+  rc = table_meta_->add_index(new_index_meta);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to add index (%s) into table meta after persisting. table=%s, rc=%s",
+        index_name, table_meta_->name(), strrc(rc));
+    return rc;
+  }
 
   LOG_INFO("Successfully added a new index (%s) on the table (%s)", index_name, table_meta_->name());
   return rc;
+}
+
+RC HeapTableEngine::drop_index(Trx *trx, const char *index_name)
+{
+  // 安全删除索引的实现：先在 meta 副本上移除并持久化，再 swap 到内存，最后释放内存对象并删除磁盘文件。
+
+  if (common::is_blank(index_name)) {
+    LOG_ERROR("Index name cannot be empty");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 1) 确保索引在元数据中存在
+  const IndexMeta *im = table_meta_->index(index_name);
+  if (im == nullptr) {
+    LOG_WARN("Index (%s) on table (%s) does not exist.", index_name, table_meta_->name());
+    return RC::NOTFOUND;
+  }
+
+  // 2) 在 TableMeta 副本上删除索引并持久化到临时文件
+  TableMeta new_table_meta(*table_meta_);
+  RC rc = new_table_meta.delete_index(index_name);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to remove index meta in copy. table=%s, index=%s, rc=%d:%s",
+              table_meta_->name(), index_name, rc, strrc(rc));
+    return rc;
+  }
+
+  string tmp_file = table_meta_file(db_->path().c_str(), table_meta_->name()) + ".tmp";
+  fstream fs;
+  fs.open(tmp_file, ios_base::out | ios_base::binary | ios_base::trunc);
+  if (!fs.is_open()) {
+    LOG_ERROR("Failed to open tmp meta file for write: %s, errmsg=%s", tmp_file.c_str(), strerror(errno));
+    return RC::IOERR_OPEN;
+  }
+  if (new_table_meta.serialize(fs) < 0) {
+    LOG_ERROR("Failed to dump new table meta to file: %s. sys err=%d:%s", tmp_file.c_str(), errno, strerror(errno));
+    fs.close();
+    // cleanup tmp
+    std::error_code ec_rm;
+    std::filesystem::remove(std::filesystem::path(tmp_file), ec_rm);
+    return RC::IOERR_WRITE;
+  }
+  fs.close();
+
+  string meta_file = table_meta_file(db_->path().c_str(), table_meta_->name());
+  if (rename(tmp_file.c_str(), meta_file.c_str()) != 0) {
+    LOG_ERROR("Failed to rename tmp meta file (%s) to meta file (%s) while dropping index (%s) on table (%s). system error=%d:%s",
+              tmp_file.c_str(), meta_file.c_str(), index_name, table_meta_->name(), errno, strerror(errno));
+    // attempt to remove tmp
+    std::error_code ec_rm;
+    std::filesystem::remove(std::filesystem::path(tmp_file), ec_rm);
+    return RC::IOERR_WRITE;
+  }
+
+  // 3) swap 新 meta 到内存
+  table_meta_->swap(new_table_meta);
+
+  // 4) 释放内存中的 Index*（如果存在），并从 indexes_ 中移除
+  Index *to_delete = nullptr;
+  for (auto it = indexes_.begin(); it != indexes_.end(); ++it) {
+    Index *idx = *it;
+    if (0 == strcmp(idx->index_meta().name(), index_name)) {
+      to_delete = idx;
+      indexes_.erase(it);
+      break;
+    }
+  }
+  if (to_delete != nullptr) {
+    delete to_delete;
+  } else {
+    LOG_WARN("Index %s not opened in memory for table %s (may only exist in meta)", index_name, table_meta_->name());
+  }
+
+  // 5) 删除磁盘文件（若不存在则警告）
+  string index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
+  if (std::filesystem::exists(index_file)) {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(index_file), ec);
+    if (ec) {
+      LOG_ERROR("Failed to remove index file %s, error: %s", index_file.c_str(), ec.message().c_str());
+      return RC::FILE_REMOVE;
+    }
+    LOG_INFO("Index file removed: %s", index_file.c_str());
+  } else {
+    LOG_WARN("Index file %s does not exist on disk when dropping index %s on table %s", index_file.c_str(), index_name, table_meta_->name());
+  }
+
+  LOG_INFO("Successfully dropped index (%s) on the table (%s)", index_name, table_meta_->name());
+  return RC::SUCCESS;
 }
 
 RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
@@ -243,9 +360,14 @@ RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, 
   for (Index *index : indexes_) {
     rc = index->delete_entry(record, &rid);
     if (rc != RC::SUCCESS) {
-      if (rc != RC::RECORD_INVALID_KEY || !error_on_not_exists) {
-        break;
+      // 如果是因为索引条目不存在而失败
+      if ((rc == RC::RECORD_NOT_EXIST || rc == RC::RECORD_INVALID_KEY) && !error_on_not_exists) {
+        // 忽略这个错误，继续处理其他索引
+        rc = RC::SUCCESS;
+        continue;
       }
+      // 其他错误，直接返回
+      break;
     }
   }
   return rc;
@@ -322,10 +444,31 @@ RC HeapTableEngine::open()
   const int index_num = table_meta_->index_num();
   for (int i = 0; i < index_num; i++) {
     const IndexMeta *index_meta = table_meta_->index(i);
-    const FieldMeta *field_meta = table_meta_->field(index_meta->field());
-    if (field_meta == nullptr) {
-      LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
-                table_meta_->name(), index_meta->name(), index_meta->field());
+    std::vector<const FieldMeta *> field_metas;
+    const auto                    &indexed_fields = index_meta->fields();
+    if (!indexed_fields.empty()) {
+      field_metas.reserve(indexed_fields.size());
+      for (const std::string &field_name : indexed_fields) {
+        const FieldMeta *field_meta = table_meta_->field(field_name.c_str());
+        if (field_meta == nullptr) {
+          LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
+              table_meta_->name(), index_meta->name(), field_name.c_str());
+          return RC::INTERNAL;
+        }
+        field_metas.push_back(field_meta);
+      }
+    } else {
+      const FieldMeta *field_meta = table_meta_->field(index_meta->field());
+      if (field_meta == nullptr) {
+        LOG_ERROR("Found invalid index meta info which has a non-exists field. table=%s, index=%s, field=%s",
+            table_meta_->name(), index_meta->name(), index_meta->field());
+        return RC::INTERNAL;
+      }
+      field_metas.push_back(field_meta);
+    }
+
+    if (field_metas.empty()) {
+      LOG_ERROR("Index meta contains no fields. table=%s, index=%s", table_meta_->name(), index_meta->name());
       // skip cleanup
       //  do all cleanup action in destructive Table function
       return RC::INTERNAL;
@@ -334,7 +477,7 @@ RC HeapTableEngine::open()
     BplusTreeIndex *index      = new BplusTreeIndex();
     string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_meta->name());
 
-    rc = index->open(table_, index_file.c_str(), *index_meta, *field_meta);
+    rc = index->open(table_, index_file.c_str(), *index_meta, field_metas);
     if (rc != RC::SUCCESS) {
       delete index;
       LOG_ERROR("Failed to open index. table=%s, index=%s, file=%s, rc=%s",
@@ -433,34 +576,49 @@ RC HeapTableEngine::update_record_inplace(const Record &record)
 
 RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
 {
-  // 步骤 1: 直接调用私有辅助函数删除旧索引条目。
-  // 第三个参数为 `false`，表示即使某个索引中找不到对应条目也不报错。
-  RC rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
+  RC rc = RC::SUCCESS;
+
+  // ===================== 阶段一：前置检查 (Pre-check) =====================
+  // 在执行任何实际的写操作之前，遍历所有索引，调用它们通用的检查接口。
+  for (Index *index : indexes_) {
+    // 调用每个索引自己的`check_unique_conflict`实现。
+    rc = index->check_unique_conflict(new_record, old_record);
+    if (rc != RC::SUCCESS) {
+      // 如果任何一个索引报告冲突(RC::RECORD_DUPLICATE_KEY)或其他错误，
+      // 立即中止整个更新操作，并返回错误码。
+      // 此时数据库状态完全没有被修改，是绝对安全的。
+      return rc;
+    }
+  }
+
+  // ===================== 阶段二：执行 (Execution) =====================
+  // 只有当所有检查都通过后，才开始真正地修改数据。
+
+  // 步骤 1: 删除旧记录对应的所有索引条目。
+  rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
     return rc;
   }
 
-  // 步骤 2: 执行原地数据更新。
-  // 关键：我们使用 new_record 的数据，但是必须在 old_record 的物理位置（RID）上进行更新。
-  // 因此，我们创建一个 new_record 的副本，并将其 RID 设置为 old_record 的 RID。
+  // 步骤 2: 原地更新数据行本身。
   Record record_for_update = new_record;
   record_for_update.set_rid(old_record.rid());
 
   rc = update_record_inplace(record_for_update);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to perform in-place update after deleting index entries.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 在一个真正的数据库中，这里需要复杂的事务回滚逻辑（例如，重新插入刚才删除的旧索引）。
+    // 理论上这里需要事务回滚（比如重新插入刚刚删除的旧索引）。
     // 在当前框架下，我们只能返回错误。
     return rc;
   }
 
-  // 步骤 3: 使用 new_record 的值和原始的 RID 插入所有新索引条目。
-  // 我们使用已有的 insert_entry_of_indexes 辅助函数。
+  // 步骤 3: 为新记录插入所有索引条目。
+  // 由于我们已经做了前置检查，这一步预期不会因为唯一键冲突而失败。
   rc = insert_entry_of_indexes(new_record.data(), old_record.rid());
   if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to insert new index entries after in-place update.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 同样，这里需要事务回滚（删除新数据，恢复旧数据和旧索引）。
+    LOG_ERROR("Failed to insert new index entries after in-place update. This should not happen after pre-check.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 同样，这里需要事务回滚。
     return rc;
   }
 

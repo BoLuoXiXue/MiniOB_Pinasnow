@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 //
 
 #include "sql/stmt/create_index_stmt.h"
+#include <unordered_set>
 #include "common/lang/string.h"
 #include "common/log/log.h"
 #include "storage/db/db.h"
@@ -26,10 +27,9 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
   stmt = nullptr;
 
   const char *table_name = create_index.relation_name.c_str();
-  if (is_blank(table_name) || is_blank(create_index.index_name.c_str()) ||
-      is_blank(create_index.attribute_name.c_str())) {
-    LOG_WARN("invalid argument. db=%p, table_name=%p, index name=%s, attribute name=%s",
-        db, table_name, create_index.index_name.c_str(), create_index.attribute_name.c_str());
+  if (is_blank(table_name) || is_blank(create_index.index_name.c_str()) || create_index.attribute_names.empty()) {
+    LOG_WARN("invalid argument. db=%p, table_name=%p, index name=%s, attribute list size=%zu",
+        db, table_name, create_index.index_name.c_str(), create_index.attribute_names.size());
     return RC::INVALID_ARGUMENT;
   }
 
@@ -40,11 +40,43 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  const FieldMeta *field_meta = table->table_meta().field(create_index.attribute_name.c_str());
-  if (nullptr == field_meta) {
-    LOG_WARN("no such field in table. db=%s, table=%s, field name=%s", 
-             db->name(), table_name, create_index.attribute_name.c_str());
-    return RC::SCHEMA_FIELD_NOT_EXIST;
+  std::vector<const FieldMeta *> field_metas;
+  field_metas.reserve(create_index.attribute_names.size());
+
+  std::unordered_set<std::string> seen_fields;
+  for (const string &attr_name : create_index.attribute_names) {
+    if (is_blank(attr_name.c_str())) {
+      LOG_WARN("attribute name is empty when creating index. db=%s, table=%s, index=%s",
+          db->name(), table_name, create_index.index_name.c_str());
+      return RC::INVALID_ARGUMENT;
+    }
+
+    if (!seen_fields.insert(attr_name).second) {
+      LOG_WARN("duplicate attribute %s found in index definition. db=%s, table=%s, index=%s",
+          attr_name.c_str(), db->name(), table_name, create_index.index_name.c_str());
+      return RC::INVALID_ARGUMENT;
+    }
+
+    const FieldMeta *field_meta = table->table_meta().field(attr_name.c_str());
+    if (nullptr == field_meta) {
+      LOG_WARN("no such field in table. db=%s, table=%s, field name=%s",
+          db->name(), table_name, attr_name.c_str());
+      return RC::SCHEMA_FIELD_NOT_EXIST;
+    }
+
+    if (field_meta->type() == AttrType::TEXTS) {
+      LOG_WARN("cannot create index on TEXT column. db=%s, table=%s, field=%s",
+          db->name(), table_name, attr_name.c_str());
+      return RC::UNSUPPORTED;
+    }
+
+    field_metas.push_back(field_meta);
+  }
+
+  if (field_metas.empty()) {
+    LOG_WARN("no valid attributes found for index. db=%s, table=%s, index=%s",
+        db->name(), table_name, create_index.index_name.c_str());
+    return RC::INVALID_ARGUMENT;
   }
 
   Index *index = table->find_index(create_index.index_name.c_str());
@@ -53,6 +85,6 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
     return RC::SCHEMA_INDEX_NAME_REPEAT;
   }
 
-  stmt = new CreateIndexStmt(table, field_meta, create_index.index_name);
+  stmt = new CreateIndexStmt(table, std::move(field_metas), create_index.index_name, create_index.is_unique);
   return RC::SUCCESS;
 }

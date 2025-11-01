@@ -586,8 +586,10 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
     return rc;
   }
 
-  // 3. 创建 Update 算子
-  unique_ptr<LogicalOperator> update_op(new UpdateLogicalOperator(table, update_stmt->updated_field(), update_stmt->new_value()));
+  // 3. 创建 Update 算子，传递所有待更新的字段列表
+  unique_ptr<LogicalOperator> update_op(
+    new UpdateLogicalOperator(table, update_stmt->update_fields())
+  );
   
   if (predicate_oper) {
     predicate_oper->add_child(std::move(table_get_oper));

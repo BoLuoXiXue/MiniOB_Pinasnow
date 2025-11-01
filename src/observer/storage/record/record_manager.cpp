@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 //
 #include "storage/record/record_manager.h"
 #include "common/log/log.h"
+#include "common/type/lob_ref.h"
 #include "storage/common/condition_filter.h"
 #include "storage/trx/trx.h"
 #include "storage/clog/log_handler.h"
@@ -543,6 +544,16 @@ RC RecordFileHandler::init(
   log_handler_      = &log_handler;
   table_meta_       = table_meta;
   lob_handler_      = lob_handler;
+  text_fields_.clear();//这里是LOB对象单独开辟的元数据管理，防止和普通列的生命周期出现冲突。
+  if (table_meta_ != nullptr) {
+    const int field_count = table_meta_->field_num();
+    for (int i = 0; i < field_count; i++) {
+      const FieldMeta *field_meta = table_meta_->field(i);
+      if (field_meta != nullptr && field_meta->type() == AttrType::TEXTS) {
+        text_fields_.push_back(field_meta);
+      }
+    }
+  }
 
   RC rc = init_free_pages();
 
@@ -552,11 +563,13 @@ RC RecordFileHandler::init(
 
 void RecordFileHandler::close()
 {
+  text_fields_.clear();
   if (disk_buffer_pool_ != nullptr) {
     free_pages_.clear();
     disk_buffer_pool_ = nullptr;
     log_handler_      = nullptr;
     table_meta_       = nullptr;
+    lob_handler_      = nullptr;
   }
 }
 
@@ -690,6 +703,19 @@ RC RecordFileHandler::delete_record(const RID *rid)
     return rc;
   }
 
+  if (lob_handler_ != nullptr && !text_fields_.empty()) {
+    Record record;
+    RC     read_rc = record_page_handler->get_record(*rid, record);
+    if (OB_SUCC(read_rc)) {
+      release_lob_for_record(record);
+    } else if (read_rc != RC::RECORD_NOT_EXIST) {
+      LOG_WARN("failed to fetch record before lob cleanup. page_num=%d, slot=%d, rc=%s",
+          rid->page_num,
+          rid->slot_num,
+          strrc(read_rc));
+    }
+  }
+
   rc = record_page_handler->delete_record(rid);
   // 📢 这里注意要清理掉资源，否则会与insert_record中的加锁顺序冲突而可能出现死锁
   // delete record的加锁逻辑是拿到页面锁，删除指定记录，然后加上和释放record manager锁
@@ -704,6 +730,39 @@ RC RecordFileHandler::delete_record(const RID *rid)
     lock_.unlock();
   }
   return rc;
+}
+
+void RecordFileHandler::release_lob_for_record(const Record &record)
+{
+  if (lob_handler_ == nullptr || text_fields_.empty()) {
+    return;
+  }
+
+  for (const FieldMeta *field_meta : text_fields_) {
+    if (field_meta == nullptr) {
+      continue;
+    }
+    if (field_meta->offset() + static_cast<int>(sizeof(LobRef)) > record.len()) {
+      continue;
+    }
+
+    const char *field_data = record.data() + field_meta->offset();
+    const LobRef &lob_ref  = *reinterpret_cast<const LobRef *>(field_data);
+    if (!lob_ref_valid(lob_ref)) {
+      continue;
+    }
+
+    RC rc = lob_handler_->delete_data(lob_ref);
+    if (OB_FAIL(rc)) {
+      const char *table_name = (table_meta_ != nullptr) ? table_meta_->name() : "unknown";
+      LOG_WARN("failed to release lob data. table=%s field=%s offset=%ld length=%u rc=%s",
+          table_name,
+          field_meta->name(),
+          lob_ref.offset,
+          lob_ref.length,
+          strrc(rc));
+    }
+  }
 }
 
 RC RecordFileHandler::get_record(const RID &rid, Record &record)

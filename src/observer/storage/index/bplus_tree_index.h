@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 
 #pragma once
 
+#include <vector>
+
 #include "storage/index/bplus_tree.h"
 #include "storage/index/index.h"
 
@@ -27,12 +29,21 @@ public:
   BplusTreeIndex() = default;
   virtual ~BplusTreeIndex() noexcept;
 
-  RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta) override;
-  RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta) override;
+  RC create(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas) override;
+  RC open(Table *table,
+    const char *file_name,
+    const IndexMeta &index_meta,
+    const std::vector<const FieldMeta *> &field_metas) override;
   RC close();
 
   RC insert_entry(const char *record, const RID *rid) override;
   RC delete_entry(const char *record, const RID *rid) override;
+  RC get_entry(const char *key, int key_len, std::list<RID> &rids) override;
+
+  RC check_unique_conflict(const Record &new_record, const Record &old_record) override;
 
   /**
    * 扫描指定范围的数据
@@ -41,11 +52,25 @@ public:
       int right_len, bool right_inclusive) override;
 
   RC sync() override;
+  
+  // 从 private 改为 public，以便 UpdatePhysicalOperator 可以调用它来构建用于内部检查的键
+  void build_key_buffer(const char *record, std::vector<char> &buffer) const;
 
 private:
+  bool expand_scan_key(const char *key,
+      int key_len,
+      bool is_left_bound,
+      std::vector<char> &buffer,
+      const char *&expanded_key,
+      int &expanded_len) const;
+  void write_bound_value(const FieldMeta &field_meta, bool is_left_bound, char *dest) const;
+
   bool             inited_ = false;
   Table           *table_  = nullptr;
   BplusTreeHandler index_handler_;
+  int32_t          attr_length_ = 0;
+  std::vector<int32_t> field_offsets_;
+  std::vector<int32_t> field_lengths_;
 };
 
 /**
