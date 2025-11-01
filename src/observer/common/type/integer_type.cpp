@@ -46,6 +46,10 @@ RC IntegerType::cast_to(const Value &val, AttrType type, Value &result) const
     result.set_float(float_value);
     return RC::SUCCESS;
   }
+  case AttrType::NULLS: {
+    result.set_null();
+    return RC::SUCCESS;
+  }
   default:
     LOG_WARN("unsupported type %d", type);
     return RC::SCHEMA_FIELD_TYPE_MISMATCH;

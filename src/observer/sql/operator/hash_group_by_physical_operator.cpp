@@ -71,6 +71,8 @@ RC HashGroupByPhysicalOperator::open(Trx *trx)
     }
   }
 
+  // 对于有 GROUP BY 子句的查询，如果没有记录，不应该返回任何结果，GROUP BY 查询在空表上返回空结果集
+  // 与 ScalarGroupBy 不同，HashGroupBy 有明确的分组条件，空表意味着没有任何分组
   if (RC::RECORD_EOF == rc) {
     rc = RC::SUCCESS;
   }

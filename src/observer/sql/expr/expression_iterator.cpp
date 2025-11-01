@@ -66,11 +66,17 @@ RC ExpressionIterator::iterate_child_expr(Expression &expr, function<RC(unique_p
       rc = callback(aggregate_expr.child());
     } break;
 
+    case ExprType::FUNCTION: {
+      auto &function_expr = static_cast<FunctionExpr &>(expr);
+      rc                  = callback(function_expr.child());
+    } break;
+
     case ExprType::NONE:
     case ExprType::STAR:
     case ExprType::UNBOUND_FIELD:
     case ExprType::FIELD:
     case ExprType::VALUE: {
+      // 这些表达式没有子表达式，不需要处理
       // Do nothing
     } break;
 

@@ -728,6 +728,11 @@ expression_with_alias:
       $1->set_alias($3);
       $$ = $1;
     }
+    | expression ID
+    {
+      $1->set_alias($2);
+      $$ = $1;
+    }
     ;
 
 expression_list:
@@ -854,6 +859,12 @@ relation_with_alias:
       $$ = new RelationWithAlias;
       $$->relation_name = $1;
       $$->alias_name = $3;
+    }
+    | relation ID
+    {
+      $$ = new RelationWithAlias;
+      $$->relation_name = $1;
+      $$->alias_name = $2;
     }
     ;
 

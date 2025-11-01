@@ -42,7 +42,10 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
   // 没有使用的变量，可能是历史遗留代码
   // ValueListTuple group_by_evaluated_tuple;
 
+  // 标记是否有至少一条记录
+  bool has_record = false;
   while (OB_SUCC(rc = child.next())) {
+    has_record = true;
     Tuple *child_tuple = child.current_tuple();
     if (nullptr == child_tuple) {
       LOG_WARN("failed to get tuple from child operator. rc=%s", strrc(rc));
@@ -75,6 +78,19 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
       LOG_WARN("failed to aggregate values. rc=%s", strrc(rc));
       return rc;
     }
+  }
+  // 关键修复：即使没有记录，也要初始化 group_value_（用于返回默认聚合结果）
+  if (!has_record) {
+    // 创建空的 Aggregator 列表
+    AggregatorList aggregator_list;
+    create_aggregator_list(aggregator_list);
+
+    // 创建空的 CompositeTuple
+    CompositeTuple composite_tuple;
+    // 第一个 tuple 为空的 ValueListTuple（因为没有原始记录）
+    composite_tuple.add_tuple(make_unique<ValueListTuple>());
+
+    group_value_ = make_unique<GroupValueType>(std::move(aggregator_list), std::move(composite_tuple));
   }
 
   if (RC::RECORD_EOF == rc) {

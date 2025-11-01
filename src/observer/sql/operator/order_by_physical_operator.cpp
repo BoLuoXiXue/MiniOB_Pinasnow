@@ -148,9 +148,11 @@ RC OrderByPhysicalOperator::generate_sorted_runs(Trx *trx)
 
 RC OrderByPhysicalOperator::merge_sorted_runs()
 {
+  // 空表检查 - 如果没有生成任何临时文件，说明是空表
   if (temp_files_.empty()) {
-    LOG_WARN("no sorted runs to merge");
-    return RC::INTERNAL;
+    LOG_TRACE("empty result set, no tuples to sort");
+    merge_finished_ = true;  // 直接标记为完成
+    return RC::SUCCESS;      // 直接返回成功
   }
 
   // 用所有文件的第一个 tuple 初始化归并上下文，做好准备开始归并

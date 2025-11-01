@@ -42,6 +42,11 @@ RC ProjectPhysicalOperator::open(Trx *trx)
 
 RC ProjectPhysicalOperator::next()
 {
+  // 确保 next 函数至少成功一次（另外还有返回 EOF 的一次），以便处理无表 select 的场景，这样在外层才能进入循环
+  if(!nexted && children_.empty()) {
+    nexted = true;
+    return RC::SUCCESS;
+  }
   if (children_.empty()) {
     return RC::RECORD_EOF;
   }
