@@ -36,9 +36,9 @@ RC DropIndexExecutor::execute(SQLStageEvent *sql_event)
   rc = table->drop_index(trx, index_name.c_str());
 
   if (rc == RC::SUCCESS) {
-    sql_result->set_state_string("successfully drop index");
+    // sql_result->set_state_string("successfully drop index");
   } else {
-    sql_result->set_state_string(strrc(rc));
+    // sql_result->set_state_string(strrc(rc));
     LOG_WARN("failed to drop index. table=%s, index=%s, rc=%d:%s", table_name.c_str(), index_name.c_str(), rc, strrc(rc));
   }
 
