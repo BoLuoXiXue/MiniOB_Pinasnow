@@ -14,6 +14,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/integer_type.h"
 #include "common/value.h"
 #include "storage/common/column.h"
+#include <limits>
 
 int IntegerType::compare(const Value &left, const Value &right) const
 {
@@ -110,4 +111,11 @@ RC IntegerType::to_string(const Value &val, string &result) const
   ss << val.value_.int_value_;
   result = ss.str();
   return RC::SUCCESS;
+}
+
+void IntegerType::get_min_value(Value &val) const
+{
+  // 使用 INT_MIN 作为 NULL 的最小值表示
+  // INT_MIN = -2147483648
+  val.set_int(std::numeric_limits<int>::min());
 }

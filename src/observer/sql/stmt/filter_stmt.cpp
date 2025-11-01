@@ -36,16 +36,17 @@ RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table 
   stmt  = nullptr;
 
   // 检查是否所有条件都是 AND 或者都是 OR 连接
-  ConditionConjunction condconj = ConditionConjunction::FIRSTCOND;
+  // 由于存在 inner join，那么可能所有条件都是 NULLCONJ，那么默认的连接方式就是 AND
+  ConditionConjunction condconj = ConditionConjunction::AND;
 
   FilterStmt *tmp_stmt = new FilterStmt();
   for (int i = 0; i < condition_num; i++) {
-    // 检查连接词一致性，i = 0时，条件的连接词为 FIRSTCOND，不参与检查
-    if (i == 1) {
-      condconj = conditions[i].conjunction;
-    } else{
-      if (conditions[i].conjunction != condconj) {
-        LOG_WARN("mixed AND/OR in where conditions is not supported");
+    // 检查连接词一致性，条件的连接词为 NULLCONJ 不参与检查
+    if( conditions[i].conjunction != ConditionConjunction::NULLCONJ) {
+      if (condconj == ConditionConjunction::NULLCONJ) {
+        condconj = conditions[i].conjunction;
+      } else if (condconj != conditions[i].conjunction) {
+        LOG_WARN("mixed condition conjunctions are not supported. condition index=%d", i);
         delete tmp_stmt;
         return RC::INVALID_ARGUMENT;
       }

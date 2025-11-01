@@ -273,6 +273,20 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
       }
       // 在空值位图中标记该字段为 NULL，不在 record 中存储具体的值，保持默认的0值
       null_bitmap.set_bit(i);
+      // 向 record 中填充一个对应类型最小值，这样在索引项就能得到填充
+      Value min_value;
+      // chars 或者 texts 类型的字段，需要根据字段长度来设置最小值
+      if(field->type() == AttrType::CHARS || field->type() == AttrType::TEXTS) {
+        min_value.set_string(string(field->len(), '\0').c_str(), field->len());
+      } else {
+        Value::get_min_value(field->type(), min_value);
+      }
+      rc = set_value_to_record(record_data, min_value, field);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to set min value to record. table name:%s,field name:%s,value:%s ",
+            table_meta_.name(), field->name(), value.to_string().c_str());
+        break;
+      }
     }
     // 类型不匹配则进行类型转换，但要注意空值不能转换
     else if (field->type() != value.attr_type()) {

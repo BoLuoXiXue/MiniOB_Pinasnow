@@ -154,7 +154,7 @@ RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, u
 
       unique_ptr<Expression> &left_expr  = comparison_expr->left();
       unique_ptr<Expression> &right_expr = comparison_expr->right();
-      // 使用索引的条件：左右比较的一边最少是一个值
+      // 使用索引的条件：左右一边是值，一边是字段
       if (left_expr->type() != ExprType::VALUE && right_expr->type() != ExprType::VALUE) {
         continue;
       }
@@ -188,6 +188,7 @@ RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, u
     ASSERT(value_expr != nullptr, "got an index but value expr is null ?");
 
     const Value               &value           = value_expr->get_value();
+    // 索引扫描器的左右 value 目前是同一个，通过条件优化，左右值里面包含 NULL 的条件不会到这里，也就是说这里的 value 不可能是 NULL
     IndexScanPhysicalOperator *index_scan_oper = new IndexScanPhysicalOperator(table,
         index,
         table_get_oper.read_write_mode(),
@@ -398,6 +399,13 @@ RC PhysicalPlanGenerator::create_plan(JoinLogicalOperator &join_oper, unique_ptr
       }
 
       join_physical_oper->add_child(std::move(child_physical_oper));
+    }
+
+    // 将连接条件传递给物理算子
+    vector<unique_ptr<Expression>> &join_predicates = join_oper.get_join_predicates();
+    if (!join_predicates.empty()) {
+      auto *nested_loop_join = static_cast<NestedLoopJoinPhysicalOperator*>(join_physical_oper.get());
+      nested_loop_join->set_predicates(std::move(join_predicates));
     }
 
     oper = std::move(join_physical_oper);

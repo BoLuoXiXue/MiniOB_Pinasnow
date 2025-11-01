@@ -37,4 +37,6 @@ public:
   RC set_value_from_str(Value &val, const string &data) const override;
 
   RC to_string(const Value &val, string &result) const override;
+
+  void get_min_value(Value &val) const override;
 };

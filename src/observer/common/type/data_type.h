@@ -98,6 +98,14 @@ public:
     return INT32_MAX;
   }
 
+  /**
+   * @brief 获取该类型用于表示 NULL 值的最小值
+   * @details 在唯一索引中，NULL 值需要存储，但不参与唯一性检查
+   *          使用最小值来表示 NULL，确保 NULL 在索引中排在最前面
+   * @param val 输出参数，存储该类型的最小值
+   */
+  virtual void get_min_value(Value &val) const {};
+
   virtual RC set_value_from_str(Value &val, const string &data) const { return RC::UNSUPPORTED; }
 
 protected:

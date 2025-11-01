@@ -96,6 +96,11 @@ public:
     return DataType::type_instance(value.attr_type())->cast_to(value, to_type, result);
   }
 
+  static void get_min_value(AttrType type, Value &val)
+  {
+    DataType::type_instance(type)->get_min_value(val);
+  }
+
   void set_type(AttrType type) { this->attr_type_ = type; }
   void set_data(char *data, int length);
   void set_data(const char *data, int length) { this->set_data(const_cast<char *>(data), length); }

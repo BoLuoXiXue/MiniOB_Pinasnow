@@ -175,7 +175,6 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
   vector<string> *                           key_list;
   vector<UpdateFieldValue> *                 update_list;
   char *                                     cstring;
-  JoinNode *                                join_node;
   OrderByNode *                              order_by_node;
   RelationWithAlias *                       relation_with_alias;
   int                                        number;
@@ -194,7 +193,6 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %destructor { delete $$; } <relation_list>
 %destructor { delete $$; } <order_by_list>
 // 不需要 cstring 的 %destructor ，因为 cstring 是直接指向 lexer 分配的 char*，在 sql_parse 函数中统一释放
-%destructor { delete $$; } <join_node>
 %destructor { delete $$; } <order_by_node>
 %destructor { delete $$; } <relation_with_alias>
 %destructor { delete $$; } <key_list>
@@ -215,8 +213,8 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 // null 新增: opt_null_def
 %type <number>              opt_null_def
 %type <cstring>             relation
-// alias、join-tables 新增: join_node、 relation_with_alias
-%type <join_node>           join_node
+// alias、join-tables 新增: join_list、 relation_with_alias
+%type <relation_list>       join_list
 // order by 新增: order_by、 order_by_list, order_by_item、 opt_order_direction
 %type <order_by_list>       order_by
 %type <order_by_list>       order_by_list
@@ -473,6 +471,7 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
+      $$->length = 4;
       $$->nullable = $3;
     }
     ;
@@ -661,10 +660,7 @@ select_stmt:        /*  select 语句的语法解析树*/
       // $4 若有连接条件，则需要和 $5 一起传入 selection.conditions 中
       if ($4 != nullptr) {
         for (JoinNode &join_node : *$4) {
-          $$->selection.relations.push_back(join_node.left_relation);
-          if (!join_node.is_right_null) {
-            $$->selection.relations.push_back(join_node.right_relation);
-          }
+          $$->selection.relations.push_back(join_node.relation);
           // 将连接条件添加到 conditions 中（需要移动）
           if (!join_node.conditions.empty()) {
             $$->selection.conditions.insert($$->selection.conditions.end(), 
@@ -861,48 +857,53 @@ relation_with_alias:
     }
     ;
 
-join_node:
+// 表示只用 INNER JOIN 连接的多个表
+join_list:
     relation_with_alias {
-      $$ = new JoinNode();
-      $$->left_relation = *$1;
-      $$->is_right_null = true;
+      $$ = new vector<JoinNode>();
+      JoinNode node;
+      node.relation = *$1;
+      $$->emplace_back(std::move(node));
       delete $1;
     }
-    | relation_with_alias INNER JOIN relation_with_alias {
-      $$ = new JoinNode();
-      $$->left_relation = *$1;
-      $$->right_relation = *$4;
-      delete $1;
+    | join_list INNER JOIN relation_with_alias {
+      // 递归：添加新的连接到列表
+      $$ = $1;
+      JoinNode node;
+      node.relation = *$4;
+      $$->emplace_back(std::move(node));
       delete $4;
     }
-    | relation_with_alias INNER JOIN relation_with_alias ON condition_list {
-      $$ = new JoinNode();
-      $$->left_relation = *$1;
-      $$->right_relation = *$4;
+    | join_list INNER JOIN relation_with_alias ON condition_list {
+      // 带条件的递归
+      $$ = $1;
+      JoinNode node;
+      node.relation = *$4;
       if ($6 != nullptr) {
-        $$->conditions.swap(*$6);
+        node.conditions.swap(*$6);
         delete $6;
       }
-      delete $1;
+      $$->emplace_back(std::move(node));
       delete $4;
     }
     ;
 
 rel_list:
-    join_node {
-      $$ = new vector<JoinNode>();
-      $$->emplace_back(std::move(*$1)); // join_node 包含 unique_ptr 成员变量，无法拷贝只能移动，所以这里使用 std::move
-      delete $1;
+    join_list {
+      $$ = $1;
     }
-    | join_node COMMA rel_list {
+    | join_list COMMA rel_list {
+      // 处理逗号连接多个 join_list
       if ($3 != nullptr) {
         $$ = $3;
       } else {
         $$ = new vector<JoinNode>();
       }
-
-      // insert 的移动版本
-      $$->insert($$->begin(), std::move(*$1));
+      
+      // 将 $1 的所有 JoinNode 插入到 $$ 的开头
+      $$->insert($$->begin(), 
+                 std::make_move_iterator($1->begin()),
+                 std::make_move_iterator($1->end()));
       delete $1;
     }
     ;
@@ -923,8 +924,8 @@ condition_list:
     }
     | condition {
       $$ = new vector<ConditionSqlNode>;
-      // 单个条件，或者第一个条件，标记为 FIRSTCOND
-      $1->conjunction = ConditionConjunction::FIRSTCOND;
+      // 单个条件，或者第一个条件，标记为 NULLCONJ
+      $1->conjunction = ConditionConjunction::NULLCONJ;
       // 含 unique_ptr 成员变量的对象不能拷贝只能移动
       $$->emplace_back(std::move(*$1));
       delete $1;
@@ -933,8 +934,8 @@ condition_list:
       $$ = $3;
       // 标记当前条件使用 AND 连接到下一个条件
       $1->conjunction = ConditionConjunction::AND;
-      // 注意将新的条件插入到 vector 开头，维持正确的顺序
-      $$->emplace($$->begin(), std::move(*$1));
+      // 这里将新条件放置到 vector 末尾，会将 where 条件的顺序反转
+      $$->emplace_back(std::move(*$1));
       delete $1;
     }
     // 新增 OR 连接
@@ -942,7 +943,7 @@ condition_list:
       $$ = $3;
       // 标记当前条件使用 OR 连接到下一个条件
       $1->conjunction = ConditionConjunction::OR;
-      $$->emplace($$->begin(), std::move(*$1));
+      $$->emplace_back(std::move(*$1));
       delete $1;
     }
     ;

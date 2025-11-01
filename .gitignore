@@ -26,6 +26,7 @@ GPATH
 GTAGS
 docs/book
 **/__pycache__
+test/case/result
 #*#
 
 # ignore generated files

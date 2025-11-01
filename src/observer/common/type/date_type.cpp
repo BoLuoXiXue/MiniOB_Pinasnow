@@ -72,3 +72,10 @@ RC DateType::to_string(const Value &val, string &result) const
   result = ss.str();
   return RC::SUCCESS;
 }
+
+void DateType::get_min_value(Value &val) const
+{
+  // 使用 0 (表示 0000-00-00) 作为 NULL 的最小值表示
+  // 这是一个无效日期，不可能在正常数据中出现
+  val.set_date(0);
+}

@@ -80,7 +80,8 @@ RC OrderByPhysicalOperator::generate_sorted_runs(Trx *trx)
 
     // 如果缓冲区满了，就进行排序并写入临时文件
     if (buffer.size() >= memory_limit_tuples_) {
-      std::sort(buffer.begin(), buffer.end(), [this](const ValueListTuple &left, const ValueListTuple &right) {
+      // 注意 order by 需要使用稳定排序
+      std::stable_sort(buffer.begin(), buffer.end(), [this](const ValueListTuple &left, const ValueListTuple &right) {
         return this->compare_tuples(left, right);
       });
 
@@ -287,6 +288,7 @@ bool OrderByPhysicalOperator::compare_tuples(const ValueListTuple &left, const V
     }
   }
 
+  // 所有排序字段都相等，返回 false 保持稳定性
   return false;
 }
 

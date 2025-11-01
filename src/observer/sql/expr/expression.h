@@ -406,7 +406,6 @@ public:
   ArithmeticExpr(Type type, unique_ptr<Expression> left, unique_ptr<Expression> right);
   virtual ~ArithmeticExpr() = default;
 
-  // copy 和 equal 函数暂时保持原实现，不考虑 result_type_ 成员变量
   unique_ptr<Expression> copy() const override
   {
     if (right_) {
@@ -443,8 +442,6 @@ private:
 
 private:
   Type                   arithmetic_type_;
-  // 增加 AttrType 成员变量，以支持 NULL 类型的传播
-  AttrType                result_type_;
   unique_ptr<Expression> left_;
   unique_ptr<Expression> right_;
 };

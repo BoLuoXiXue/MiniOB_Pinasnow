@@ -68,7 +68,7 @@ enum class ConditionConjunction
 {
   AND,  ///< AND 连接
   OR,   ///< OR 连接
-  FIRSTCOND, ///< 第一个条件，没有连接词
+  NULLCONJ, ///< 没有连接词的条件，表示解析时的第一个条件，或者单独的一个条件
 };
 
 /**
@@ -119,11 +119,9 @@ enum class JoinType
  */
 struct JoinNode
 {
-  JoinType                 join_type = JoinType::INNER_JOIN;   ///< JOIN 类型
-  bool                     is_right_null = false;              ///< 右表是否为空，用于隐式内连接
-  RelationWithAlias        left_relation;    ///< 要连接的表及其别名
-  RelationWithAlias        right_relation;   ///< 要连接的表及其别名
-  vector<ConditionSqlNode> conditions;  ///< ON 条件列表（支持多个条件用 AND 连接）
+  JoinType                 join_type = JoinType::INNER_JOIN;   ///< JOIN 类
+  RelationWithAlias        relation;    ///< 要连接的表及其别名
+  vector<ConditionSqlNode> conditions;  ///< ON 条件列表（支持多个条件用 AND 或 OR 连接）
   JoinNode() = default;
 };
 

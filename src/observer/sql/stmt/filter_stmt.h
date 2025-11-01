@@ -65,7 +65,7 @@ public:
 
 private:
   CompOp                 comp_ = NO_OP;
-  ConditionConjunction   conjunction_ = ConditionConjunction::AND;
+  ConditionConjunction   conjunction_ = ConditionConjunction::NULLCONJ;
   unique_ptr<Expression> left_;   ///< 左表达式
   unique_ptr<Expression> right_;  ///< 右表达式
 };

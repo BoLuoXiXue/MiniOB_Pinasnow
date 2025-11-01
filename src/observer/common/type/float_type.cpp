@@ -119,3 +119,10 @@ RC FloatType::to_string(const Value &val, string &result) const
   result = ss.str();
   return RC::SUCCESS;
 }
+
+void FloatType::get_min_value(Value &val) const
+{
+  // 使用 -infinity 作为 NULL 的最小值表示
+  // -infinity 保证小于任何正常的浮点数
+  val.set_float(-std::numeric_limits<float>::infinity());
+}

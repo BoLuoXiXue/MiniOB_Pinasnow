@@ -291,8 +291,18 @@ public:
       // 2.2 设置空值位图对应位为1(表示该字段为NULL)
       // 这是通过 field_id 来定位空值位图中的位，因为 field_id 从 0 开始标识用户字段，系统隐藏列的 field_id 为负数
       null_bitmap.set_bit(field_meta.field_id());
-      // // 2.3 清空字段数据区域(可选,保持数据清洁)
-      // memset(data_ + field_offset, 0, field_len);
+      // 2.3 清空字段数据区域(可选,保持数据清洁)
+      //  使用最小值填充字段数据区域
+      Value min_value;
+      if (field_meta.type() == AttrType::CHARS || field_meta.type() == AttrType::TEXTS) {
+        min_value.set_string(string(field_meta.len(), '\0').c_str(), field_meta.len());
+      } else {
+        Value::get_min_value(field_meta.type(), min_value);
+      }
+      const char *min_data = min_value.data();
+      int         min_len  = min_value.length();
+      int copy_len = std::min(field_len, min_len);
+      memcpy(data_ + field_offset, min_data, copy_len);
     } else {
       // 3. 非空值处理
       // 3.1 清除空值位图对应位(设置为0,表示该字段非NULL)
