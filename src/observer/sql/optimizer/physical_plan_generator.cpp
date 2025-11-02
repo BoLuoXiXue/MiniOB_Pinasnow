@@ -331,27 +331,27 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique
 {
   RC rc = RC::SUCCESS;
 
-  // 1. 递归地为其子算子创建物理计划
+  // 递归地为其子算子创建物理计划
   vector<unique_ptr<LogicalOperator>> &child_opers = update_oper.children();
+  unique_ptr<PhysicalOperator>         child_physical_oper;
   if (child_opers.size() != 1) {
-    LOG_WARN("Update operator should have exactly one child");
-    return RC::INTERNAL;
+    // 任何谓词算子都有可能被优化，此时子算子数量不为1
+    LOG_WARN("Update operator should have exactly one child, if optimized, check the optimizer. child size=%d", child_opers.size());
   }
-  
-  unique_ptr<PhysicalOperator> child_physical_oper;
-  rc = create(*child_opers.front(), child_physical_oper, session);
-  if (RC::SUCCESS != rc) {
-    LOG_WARN("failed to create child physical operator for update operator", "rc", strrc(rc));
-    return rc;
+  else{
+    rc = create(*child_opers.front(), child_physical_oper, session);
+    if (RC::SUCCESS != rc) {
+      LOG_WARN("failed to create child physical operator for update operator", "rc", strrc(rc));
+      return rc;
+    }
+  }
+  // 创建 UpdatePhysicalOperator，使用新的多字段构造函数
+  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(update_oper.table(), update_oper.update_fields());
+  // 将子物理计划设置为其子节点
+  if(child_physical_oper) {
+    update_phy_oper->add_child(std::move(child_physical_oper));
   }
 
-  // 2. 创建 UpdatePhysicalOperator，使用新的多字段构造函数
-  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(
-      update_oper.table(), update_oper.update_fields());
-
-  // 3. 将子物理计划设置为其子节点
-  update_phy_oper->add_child(std::move(child_physical_oper));
-  
   oper = std::move(update_phy_oper);
   return rc;
 }

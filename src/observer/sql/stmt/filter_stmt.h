@@ -86,10 +86,10 @@ public:
 
 public:
   // 尽管该函数内部使用 BinderContext 来进行表达式绑定，不需要 unordered_map 了，只需要 Table* 的 vector 即可，但为了避免修改接口，还是保持原样，通过遍历 unordered_map 获得 Table* 来构造 BinderContext。
-  static RC create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+  static RC create(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
       const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context = nullptr);
 
-  static RC create_filter_unit(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+  static RC create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
       const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context = nullptr);
 
 private:

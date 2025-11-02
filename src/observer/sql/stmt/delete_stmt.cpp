@@ -43,12 +43,12 @@ RC DeleteStmt::create(Db *db, const DeleteSqlNode &delete_sql, Stmt *&stmt)
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  unordered_map<string, Table *> table_map;
-  table_map.insert(pair<string, Table *>(string(table_name), table));
+  vector<pair<RelationWithAlias, Table *>> table_alias_vec;
+  table_alias_vec.emplace_back(make_pair(RelationWithAlias{string(table_name), ""}, table));
 
   FilterStmt *filter_stmt = nullptr;
   RC          rc          = FilterStmt::create(
-      db, table, &table_map, delete_sql.conditions.data(), static_cast<int>(delete_sql.conditions.size()), filter_stmt);
+      db, table, &table_alias_vec, delete_sql.conditions.data(), static_cast<int>(delete_sql.conditions.size()), filter_stmt);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to create filter statement. rc=%d:%s", rc, strrc(rc));
     return rc;

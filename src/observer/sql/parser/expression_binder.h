@@ -25,6 +25,10 @@ public:
   void add_table(Table *table) { query_tables_.push_back(table); }
   RC add_table_alias(const string &table_name, const string &alias_name)
   {
+    if(alias_name.empty()) {
+      // 空别名不处理
+      return RC::SUCCESS;
+    }
     if(table_alias_map_.count(alias_name) > 0) {
       // 已存在该别名，说明有重复别名，报错
       return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;

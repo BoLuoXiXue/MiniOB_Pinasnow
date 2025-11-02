@@ -29,7 +29,7 @@ FilterStmt::~FilterStmt()
   filter_units_.clear();
 }
 
-RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
     const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context)
 {
   RC rc = RC::SUCCESS;
@@ -106,7 +106,7 @@ RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table 
 //   return RC::SUCCESS;
 // }
 
-RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
     const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context)
 {
   RC rc = RC::SUCCESS;
@@ -141,6 +141,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, unordered_map<st
   if (tables != nullptr) {
     for (auto &table_pair : *tables) {
       binder_context.add_table(table_pair.second);
+      binder_context.add_table_alias(table_pair.first.relation_name, table_pair.first.alias_name);
     }
   } else if (default_table != nullptr) {
     binder_context.add_table(default_table);

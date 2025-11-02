@@ -98,11 +98,11 @@ RC UpdateStmt::create(Db *db, const UpdateSqlNode &update, Stmt *&stmt)
   }
   
   // 步骤 4: 使用 FilterStmt::create 创建 WHERE 条件
-  unordered_map<string, Table *> table_map;
-  table_map.insert({string(table->name()), table});
+  vector<pair<RelationWithAlias, Table *>> table_alias_vec;
+  table_alias_vec.emplace_back(make_pair(RelationWithAlias{table->name(), ""}, table));
 
   FilterStmt *filter_stmt = nullptr;
-  rc = FilterStmt::create(db, table, &table_map, update.conditions.data(), 
+  rc = FilterStmt::create(db, table, &table_alias_vec, update.conditions.data(),
                          static_cast<int>(update.conditions.size()), filter_stmt);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to create filter statement for update. rc=%s", strrc(rc));

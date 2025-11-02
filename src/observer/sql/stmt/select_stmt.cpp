@@ -55,7 +55,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
 
   // collect tables in `from` statement
   vector<Table *>                tables;
-  unordered_map<string, Table *> table_map;
+  vector<pair<RelationWithAlias, Table *>> table_alias_vec;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
     const char *table_name = select_sql.relations[i].relation_name.c_str();
     if (nullptr == table_name) {
@@ -83,7 +83,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
     }
     
     tables.push_back(table);
-    table_map.insert({table_name, table});
+    table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
   }
 
   // collect query fields in `select` statement
@@ -119,7 +119,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   Table *default_table = tables.empty() ? nullptr : tables[0];
   RC rc = FilterStmt::create(db,
       default_table,
-      &table_map,
+      &table_alias_vec,
       select_sql.conditions.data(),
       static_cast<int>(select_sql.conditions.size()),
       filter_stmt,
@@ -135,7 +135,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   // if (!select_sql.having_conditions.empty()) {
   rc = FilterStmt::create(db,
       default_table,
-      &table_map,
+      &table_alias_vec,
       select_sql.having_conditions.data(),
       static_cast<int>(select_sql.having_conditions.size()),
       having_filter_stmt,

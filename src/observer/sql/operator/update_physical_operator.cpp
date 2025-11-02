@@ -39,19 +39,20 @@ RC UpdatePhysicalOperator::close()
 
 RC UpdatePhysicalOperator::open(Trx *trx)
 {
-    if (nullptr == trx) {
-        return RC::INVALID_ARGUMENT;
+    // 没有子算子，意味着条件恒假，直接返回成功
+    if(children_.empty() || children_.front() == nullptr) {
+        return RC::SUCCESS;
     }
+
+    // if (nullptr == trx) {
+    //     return RC::INVALID_ARGUMENT;
+    // }
     trx_ = trx;
     updated_rows_ = 0;
     
     // ------------------ 升级为三阶段执行模型 ------------------
     
     // 阶段一：物化 (Materialization) - 保持不变
-    if (children_.empty() || children_.front() == nullptr) {
-        LOG_WARN("Update operator has no child");
-        return RC::INTERNAL;
-    }
 
     RC rc = children_.front()->open(trx);
     if (rc != RC::SUCCESS) {
