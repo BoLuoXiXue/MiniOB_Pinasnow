@@ -42,8 +42,8 @@ RC ProjectPhysicalOperator::open(Trx *trx)
 
 RC ProjectPhysicalOperator::next()
 {
-  // 确保 next 函数至少成功一次（另外还有返回 EOF 的一次），以便处理无表 select 的场景，这样在外层才能进入循环
-  if(!nexted && children_.empty()) {
+  // 对于无表的 select，要确保 next 函数返回 SUCCESS 一次，才能成功执行。而对于有表的select，若其 children_ 为空，可能是因为谓词优化发现所有条件恒为假，而把子算子删除了，此时不能让 next 返回 SUCCESS，如果返回 SUCCESS ，意味着存在结果，这是不正确的。
+  if (!nexted && children_.empty() && !ever_had_child_) {
     nexted = true;
     return RC::SUCCESS;
   }

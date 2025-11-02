@@ -363,6 +363,9 @@ void PredicateToJoinRewriter::collect_tables_from_expr(Expression *expr, unorder
   } else if (expr->type() == ExprType::AGGREGATION) {
     AggregateExpr *agg_expr = static_cast<AggregateExpr *>(expr);
     collect_tables_from_expr(agg_expr->child().get(), tables);
+  } else if (expr->type() == ExprType::FUNCTION){
+    FunctionExpr *func_expr = static_cast<FunctionExpr *>(expr);
+    collect_tables_from_expr(func_expr->child().get(), tables);
   }
 }
 

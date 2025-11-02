@@ -550,6 +550,7 @@ public:
     LENGTH,
     ROUND,
     DATE_FORMAT,
+    UNSUPPORTED
   };
   
 public:

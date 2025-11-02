@@ -32,7 +32,11 @@ public:
   LogicalOperatorType         type() const override { return LogicalOperatorType::PROJECTION; }
   OpType                      get_op_type() const override { return OpType::LOGICALPROJECTION; }
   unique_ptr<LogicalProperty> find_log_prop(const vector<LogicalProperty *> &log_props) override;
+  void                        set_ever_had_child(bool had_child) { ever_had_child_ = had_child; }
+  bool                        ever_had_child() const { return ever_had_child_; }
 
   vector<unique_ptr<Expression>>       &expressions() { return expressions_; }
   const vector<unique_ptr<Expression>> &expressions() const { return expressions_; }
+private:
+  bool ever_had_child_ = false;  // 记录是否曾经有子算子，若有则是正常的投影算子，若没有则是无表 select 场景
 };

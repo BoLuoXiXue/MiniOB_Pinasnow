@@ -96,9 +96,14 @@ public:
     return DataType::type_instance(value.attr_type())->cast_to(value, to_type, result);
   }
 
-  static void get_min_value(AttrType type, Value &val)
+  static void get_min_value(AttrType type, Value &val, int length = 4)
   {
-    DataType::type_instance(type)->get_min_value(val);
+    if(type == AttrType::CHARS && type == AttrType::TEXTS){
+      DataType::type_instance(type)->get_min_value(val, length);
+    }
+    else{
+      DataType::type_instance(type)->get_min_value(val);
+    }
   }
 
   void set_type(AttrType type) { this->attr_type_ = type; }

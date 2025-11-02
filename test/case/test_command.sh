@@ -20,8 +20,9 @@
 # --server-port=8888 --not-use-unix-socket
 
 python3 miniob_test.py \
+  --compile-rebuild \
   --compile-make-args="-j6" \
-  --test-cases=primary-aggregation-func,primary-expression,primary-group-by,primary-join-tables,primary-null,primary-order-by,primary-update,primary-unique,primary-date,primary-drop-table \
+  --test-cases=primary-null\
   -d \
   --report-only
 

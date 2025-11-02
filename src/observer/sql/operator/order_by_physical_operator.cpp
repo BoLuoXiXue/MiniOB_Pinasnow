@@ -272,9 +272,9 @@ bool OrderByPhysicalOperator::compare_tuples(const ValueListTuple &left, const V
     if (left_value.is_null() && right_value.is_null()) {
       continue;  // 都为 NULL，继续比较下一个字段
     } else if (left_value.is_null()) {
-      return !order_by_node.is_asc;  // NULL 排在最前面
+      return order_by_node.is_asc;  // NULL 排在最前面
     } else if (right_value.is_null()) {
-      return order_by_node.is_asc;   // NULL 排在最前面
+      return !order_by_node.is_asc;   // NULL 排在最前面
     }
 
     int cmp_result = left_value.compare(right_value);

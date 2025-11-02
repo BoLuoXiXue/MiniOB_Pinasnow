@@ -294,11 +294,7 @@ public:
       // 2.3 清空字段数据区域(可选,保持数据清洁)
       //  使用最小值填充字段数据区域
       Value min_value;
-      if (field_meta.type() == AttrType::CHARS || field_meta.type() == AttrType::TEXTS) {
-        min_value.set_string(string(field_meta.len(), '\0').c_str(), field_meta.len());
-      } else {
-        Value::get_min_value(field_meta.type(), min_value);
-      }
+      Value::get_min_value(field_meta.type(), min_value, field_meta.len());
       const char *min_data = min_value.data();
       int         min_len  = min_value.length();
       int copy_len = std::min(field_len, min_len);

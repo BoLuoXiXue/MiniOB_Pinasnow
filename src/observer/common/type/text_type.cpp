@@ -59,3 +59,9 @@ RC TextType::set_value_from_str(Value &val, const string &data) const
   val.set_text(data.c_str(), data.size());
   return RC::SUCCESS;
 }
+
+void TextType::get_min_value(Value &val, int length) const
+{
+  // For TEXT type, we can set an empty string as the minimum value
+  val.set_empty_string(length);
+}

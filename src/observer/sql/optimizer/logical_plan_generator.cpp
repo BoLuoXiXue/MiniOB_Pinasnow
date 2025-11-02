@@ -166,6 +166,8 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
   unique_ptr<LogicalOperator> project_oper = make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
   if (*last_oper) {
     project_oper->add_child(std::move(*last_oper));
+    // 设置 投影算子 有子算子，区分无表 select 和 有表 select 场景
+    static_cast<ProjectLogicalOperator*>(project_oper.get())->set_ever_had_child(true);
   }
 
   last_oper = &project_oper;

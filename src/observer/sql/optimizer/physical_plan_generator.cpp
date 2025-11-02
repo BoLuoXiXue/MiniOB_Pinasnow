@@ -283,6 +283,8 @@ RC PhysicalPlanGenerator::create_plan(ProjectLogicalOperator &project_oper, uniq
   if (child_phy_oper) {
     project_operator->add_child(std::move(child_phy_oper));
   }
+  // 因为子算子可能被优化掉，所以不能通过这里有没有添加子算子来判断投影逻辑算子是否有子算子，而是通过逻辑算子的 ever_had_child 信息。
+  static_cast<ProjectPhysicalOperator*>(project_operator.get())->set_ever_had_child(project_oper.ever_had_child());
 
   oper = std::move(project_operator);
 
