@@ -139,7 +139,8 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
       select_sql.having_conditions.data(),
       static_cast<int>(select_sql.having_conditions.size()),
       having_filter_stmt,
-      outer_context);
+      outer_context,
+      true);  // is_having 设置为 true
   if (rc != RC::SUCCESS) {
     LOG_WARN("cannot construct filter stmt for HAVING clause");
     // 释放已创建的资源
@@ -197,6 +198,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   select_stmt->tables_.swap(tables);
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
+  select_stmt->having_filter_stmt_ = having_filter_stmt; // 设置 HAVING 子句的 FilterStmt
   select_stmt->group_by_.swap(group_by_expressions);
   select_stmt->order_by_.swap(bound_order_by);  // 新增：设置 ORDER BY
   stmt                      = select_stmt;

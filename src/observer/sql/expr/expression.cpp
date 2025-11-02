@@ -1006,7 +1006,15 @@ string FunctionExpr::format_date_string(const string &date_str, const string &fo
           result += std::to_string(day);
           break;
         case 'D':  // 日期（1-31）
-          result += std::to_string(day);
+          if(day % 10 == 1 && day != 11){
+            result += "1st";
+          } else if(day % 10 == 2 && day != 12){
+            result += "2nd";
+          } else if(day % 10 == 3 && day != 13){
+            result += "3rd";
+          } else {
+            result += std::to_string(day) + "th";
+          }
           break;
         case 'M':  // 月份名称
           if (month >= 1 && month <= 12) {

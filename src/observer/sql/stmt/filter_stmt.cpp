@@ -30,7 +30,7 @@ FilterStmt::~FilterStmt()
 }
 
 RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-    const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context)
+    const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context, bool is_having)
 {
   RC rc = RC::SUCCESS;
   stmt  = nullptr;
@@ -54,7 +54,7 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
 
     FilterUnit *filter_unit = nullptr;
 
-    rc = create_filter_unit(db, default_table, tables, conditions[i], filter_unit, outer_context);
+    rc = create_filter_unit(db, default_table, tables, conditions[i], filter_unit, outer_context, is_having);
     if (rc != RC::SUCCESS) {
       delete tmp_stmt;
       LOG_WARN("failed to create filter unit. condition index=%d", i);
@@ -107,7 +107,7 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
 // }
 
 RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-    const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context)
+    const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context, bool is_having)
 {
   RC rc = RC::SUCCESS;
 
@@ -156,7 +156,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   unique_ptr<Expression> left_expr_copy;
   // 子查询中 exists 语句可能没有左表达式，这里需要注意
   if (condition.left_expr != nullptr) {
-    if(condition.left_expr->type() == ExprType::UNBOUND_AGGREGATION) {
+    if(condition.left_expr->type() == ExprType::UNBOUND_AGGREGATION && !is_having) {
       LOG_WARN("aggregation expression is not allowed in where clause");
       delete filter_unit;
       return RC::INVALID_ARGUMENT;
@@ -182,7 +182,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   unique_ptr<Expression> right_expr_copy;
   // 注意：condition.right_expr 是 const，需要复制
   if (condition.right_expr != nullptr) {
-    if(condition.right_expr->type() == ExprType::UNBOUND_AGGREGATION) {
+    if(condition.right_expr->type() == ExprType::UNBOUND_AGGREGATION && !is_having) {
       LOG_WARN("aggregation expression is not allowed in where clause");
       delete filter_unit;
       return RC::INVALID_ARGUMENT;

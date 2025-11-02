@@ -294,7 +294,7 @@ RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique
   ConditionConjunction           conjunction_type = filter_stmt->conjunction();
 
   // 遍历每个 FilterUnit，构建比较表达式
-  for (const FilterUnit *filter_unit : filter_units) {
+  for (FilterUnit *filter_unit : filter_units) {
     // 获取左右表达式（已经是绑定后的表达式）
     const unique_ptr<Expression> &left_expr  = filter_unit->left();
     const unique_ptr<Expression> &right_expr = filter_unit->right();
@@ -519,15 +519,15 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
 
   // 新增：处理 HAVING 子句中的表达式
   unique_ptr<ConjunctionExpr> having_conjunction_expr;
-  FilterStmt                    *having_filter_stmt = select_stmt->having_filter_stmt();
+  FilterStmt *having_filter_stmt = select_stmt->having_filter_stmt();
 
   if (having_filter_stmt != nullptr) {
-    const vector<FilterUnit *> &having_units = having_filter_stmt->filter_units();
+    vector<FilterUnit *> &having_units = having_filter_stmt->filter_units();
 
     for (FilterUnit *filter_unit : having_units) {
-      // 获取左右表达式
-      unique_ptr<Expression> left_expr  = filter_unit->left()->copy();
-      unique_ptr<Expression> right_expr = filter_unit->right()->copy();
+      // 注意这里使用引用而不能用 copy，否则 collector 函数将原始指针其收集到 aggregate_expressions 之后会空悬
+      unique_ptr<Expression> &left_expr  = filter_unit->left();
+      unique_ptr<Expression> &right_expr = filter_unit->right();
 
       // 绑定 HAVING 表达式到 GROUP BY 或聚合函数
       bind_group_by_expr(left_expr);

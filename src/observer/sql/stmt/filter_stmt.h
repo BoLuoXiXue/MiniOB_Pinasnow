@@ -60,8 +60,9 @@ public:
   void set_left(unique_ptr<Expression> expr) { left_ = std::move(expr); }
   void set_right(unique_ptr<Expression> expr) { right_ = std::move(expr); }
 
-  const unique_ptr<Expression> &left() const { return left_; }
-  const unique_ptr<Expression> &right() const { return right_; }
+  // 去除函数 const 限定，以便于后续修改表达式内容，目前在创建 group by 算子时遍历 having 子句表达式需要修改
+  unique_ptr<Expression> &left() { return left_; }
+  unique_ptr<Expression> &right() { return right_; }
 
 private:
   CompOp                 comp_ = NO_OP;
@@ -77,20 +78,21 @@ private:
 class FilterStmt
 {
 public:
-  FilterStmt() = default;
+  FilterStmt()  = default;
   virtual ~FilterStmt();
 
 public:
-  const vector<FilterUnit *> &filter_units() const { return filter_units_; }
+// 去除函数 const 限定，以便于后续修改表达式内容，目前在创建 group by 算子时遍历 having 子句表达式需要修改
+  vector<FilterUnit *> &filter_units() { return filter_units_; }
   ConditionConjunction conjunction() const { return conjunction_; }
 
 public:
   // 尽管该函数内部使用 BinderContext 来进行表达式绑定，不需要 unordered_map 了，只需要 Table* 的 vector 即可，但为了避免修改接口，还是保持原样，通过遍历 unordered_map 获得 Table* 来构造 BinderContext。
   static RC create(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-      const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context = nullptr);
+      const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context = nullptr, bool is_having = false);
 
   static RC create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-      const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context = nullptr);
+      const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context = nullptr, bool is_having = false);
 
 private:
   vector<FilterUnit *> filter_units_;  // 支持 AND 和 OR
