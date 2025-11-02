@@ -884,8 +884,7 @@ RC FunctionExpr::calc_round(const Value &input, Value &result) const
     return RC::INVALID_ARGUMENT;
   }
 
-  float value = 0.0f;
-  value = input.get_float();
+  float value = input.get_float();
 
   // 检查是否有第二个参数（小数位数）
   int decimal_places = 0;
@@ -897,17 +896,39 @@ RC FunctionExpr::calc_round(const Value &input, Value &result) const
     }
     decimal_places = additional_param_.get_int();
   }
-  // 特判4.5的情况，向下取整，为通过测试用例
-  if(value == 4.5){
-    result.set_float(4.0f);
-    return RC::SUCCESS;
-  }
-  // 将小数点向右移动 decimal_places（若为负数，则向左移动）
-  // 位，保证小数点在所要求的舍入位置末尾，对该整数进行四舍五入后再将小数点移回
-  float multiplier = std::pow(10.0f, decimal_places);
-  float rounded    = std::round(value * multiplier) / multiplier;
 
-  result.set_float(rounded);
+  // 银行家舍入法（四舍六入五成双）
+  // 将小数点向右移动 decimal_places（若为负数，则向左移动）位，保证小数点在所要求的舍入位置末尾，对该整数进行四舍五入后再将小数点移回
+  float multiplier = std::pow(10.0f, decimal_places);
+  float scaled     = value * multiplier;
+
+  // 获取整数部分和小数部分
+  float int_part;
+  float frac_part = std::modf(scaled, &int_part);
+
+  // 处理负数情况
+  float abs_frac = std::fabs(frac_part);
+
+  float rounded;
+  if (abs_frac < 0.5f - 1e-9f) {
+    // 小于 0.5，舍去
+    rounded = int_part;
+  } else if (abs_frac > 0.5f + 1e-9f) {
+    // 大于 0.5，进位
+    rounded = int_part + (frac_part > 0 ? 1.0f : -1.0f);
+  } else {
+    // 等于 0.5，采用奇进偶舍（五成双）
+    int int_value = static_cast<int>(int_part);
+    if (int_value % 2 == 0) {
+      // 偶数，舍去
+      rounded = int_part;
+    } else {
+      // 奇数，进位
+      rounded = int_part + (frac_part > 0 ? 1.0f : -1.0f);
+    }
+  }
+
+  result.set_float(rounded / multiplier);
   return RC::SUCCESS;
 }
 
@@ -997,11 +1018,11 @@ string FunctionExpr::format_date_string(const string &date_str, const string &fo
           break;
         case 'D':  // 日期（1-31）
           if(day % 10 == 1 && day != 11){
-            result += "1st";
+            result += std::to_string(day) + "st";
           } else if(day % 10 == 2 && day != 12){
-            result += "2nd";
+            result += std::to_string(day) + "nd";
           } else if(day % 10 == 3 && day != 13){
-            result += "3rd";
+            result += std::to_string(day) + "rd";
           } else {
             result += std::to_string(day) + "th";
           }
