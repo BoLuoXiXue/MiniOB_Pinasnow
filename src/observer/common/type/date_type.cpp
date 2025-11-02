@@ -18,6 +18,10 @@ See the Mulan PSL v2 for more details. */
 
 int DateType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  if(right.is_null()) {
+    return 1;
+  }
   ASSERT(left.attr_type() == AttrType::DATES && right.attr_type() == AttrType::DATES, "invalid type");
   return common::compare_int((void *)&left.value_.int_value_, (void *)&right.value_.int_value_);
 }

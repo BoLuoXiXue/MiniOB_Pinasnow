@@ -19,6 +19,10 @@ See the Mulan PSL v2 for more details. */
 
 int FloatType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  if(right.is_null()) {
+    return 1;
+  }
   ASSERT(left.attr_type() == AttrType::FLOATS, "left type is not float");
   ASSERT(right.attr_type() == AttrType::INTS || right.attr_type() == AttrType::FLOATS, "right type is not numeric");
   float left_val  = left.get_float();

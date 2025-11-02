@@ -167,37 +167,19 @@ RC HashGroupByPhysicalOperator::find_group(const Tuple &child_tuple, GroupType *
     return rc;
   }
 
-  bool is_null_in_group = false;
-  // 查找 group_by_evaluated_tuple 中是否有 NULL 值
-  for (size_t i = 0; i < group_by_evaluated_tuple.cell_num(); ++i) {
-    Value value;
-    rc = group_by_evaluated_tuple.cell_at(i, value);
-    if(OB_FAIL(rc)) {
-      LOG_WARN("failed to get cell at index %zu. rc=%s", i, strrc(rc));
-      return rc;
-    }
-    if (value.is_null()) {
-      // GROUP BY 包含 NULL 值，视为单独一组
-      found_group = nullptr;
-      is_null_in_group = true;
-      break;
-    }
-  }
   // 找到对应的group
   // 线性查找，可以考虑用哈希表优化
-  if(!is_null_in_group){
-    for (GroupType &group : groups_) {
-      int compare_result = 0;
-      rc                 = group_by_evaluated_tuple.compare(get<0>(group), compare_result);
-      if (OB_FAIL(rc)) {
-        LOG_WARN("failed to compare group by values. rc=%s", strrc(rc));
-        return rc;
-      }
+  for (GroupType &group : groups_) {
+    int compare_result = 0;
+    rc                 = group_by_evaluated_tuple.compare(get<0>(group), compare_result);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to compare group by values. rc=%s", strrc(rc));
+      return rc;
+    }
 
-      if (compare_result == 0) {
-        found_group = &group;
-        break;
-      }
+    if (compare_result == 0) {
+      found_group = &group;
+      break;
     }
   }
 

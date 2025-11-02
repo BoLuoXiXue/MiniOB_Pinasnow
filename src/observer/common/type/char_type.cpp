@@ -16,6 +16,11 @@ See the Mulan PSL v2 for more details. */
 
 int CharType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  // 左值一定是 CHAR 类型，只有右值可能是 NULL
+  if(right.is_null()){
+    return 1;
+  }
   string left_str  = left.get_string();
   string right_str = right.get_string();
   return common::compare_string((void *)left_str.data(), left_str.size(), (void *)right_str.data(), right_str.size());

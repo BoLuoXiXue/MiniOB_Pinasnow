@@ -14,7 +14,11 @@ See the Mulan PSL v2 for more details. */
 
 int NullType::compare(const Value &left, const Value &right) const
 {
-  // NULL 类型的比较返回特殊值即可，在 comparisionexpr 中进行处理
+  // group by 情况下会出现和 NULL 比较的情况，这里需要返回0，进行正确分组
+  if (right.is_null()) {
+    return 0;
+  }
+  // NULL 类型和其他类型比较返回特殊值即可，在 comparisionexpr 中进行处理
   return INT32_MAX;
 }
 
