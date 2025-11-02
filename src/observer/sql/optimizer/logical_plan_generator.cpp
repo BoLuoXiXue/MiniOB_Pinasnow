@@ -290,28 +290,28 @@ RC LogicalPlanGenerator::create_conjunction_expr(FilterStmt *filter_stmt, unique
   RC rc = RC::SUCCESS;
 
   vector<unique_ptr<Expression>> cmp_exprs;
-  const vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
+  vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
   ConditionConjunction           conjunction_type = filter_stmt->conjunction();
 
   // 遍历每个 FilterUnit，构建比较表达式
   for (FilterUnit *filter_unit : filter_units) {
     // 获取左右表达式（已经是绑定后的表达式）
-    const unique_ptr<Expression> &left_expr  = filter_unit->left();
-    const unique_ptr<Expression> &right_expr = filter_unit->right();
+    unique_ptr<Expression> &left_expr  = filter_unit->left();
+    unique_ptr<Expression> &right_expr = filter_unit->right();
 
     // 子查询的 exists 没有左表达式
     if(left_expr == nullptr) {
-      // 如果左表达式为空，则使用右表达式的副本
-      unique_ptr<Expression> right = right_expr->copy();
+      // 如果左表达式为空，则使用右表达式
+      unique_ptr<Expression> &right = right_expr;
       // 创建一个新的比较表达式
       ComparisonExpr *cmp_expr = new ComparisonExpr(filter_unit->comp(), nullptr, std::move(right));
       cmp_exprs.emplace_back(cmp_expr);
       continue;
     }
     
-    // 复制表达式（因为需要转移所有权）
-    unique_ptr<Expression> left  = left_expr->copy();
-    unique_ptr<Expression> right = right_expr->copy();
+    // 获得左右表达式，停止使用拷贝
+    unique_ptr<Expression> &left  = left_expr;
+    unique_ptr<Expression> &right = right_expr;
 
     // 类型转换处理：如果左右表达式值的类型不同，需要进行隐式类型转换。但是 IS NULL 和 IS NOT NULL
     // 不需要类型转换，因为它们只检查 NULL 状态，确保左 value 保持原样以便在 comparisonexpr 中检查其是否是 NULL。

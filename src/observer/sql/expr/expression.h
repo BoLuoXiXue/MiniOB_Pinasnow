@@ -73,7 +73,7 @@ public:
   virtual ~Expression() = default;
 
   /**
-   * @brief 复制表达式
+   * @brief 复制表达式，应该要注意，这个函数要少用，因为目前的实现并没有拷贝表达式的 name_ 和 alias_ 字段，一些表达式甚至还没有拷贝其他字段
    */
   virtual unique_ptr<Expression> copy() const = 0;
 

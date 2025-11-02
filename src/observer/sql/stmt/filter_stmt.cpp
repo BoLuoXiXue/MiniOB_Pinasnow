@@ -30,7 +30,7 @@ FilterStmt::~FilterStmt()
 }
 
 RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-    const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context, bool is_having)
+    ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt, BinderContext *outer_context, bool is_having)
 {
   RC rc = RC::SUCCESS;
   stmt  = nullptr;
@@ -106,8 +106,7 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
 //   return RC::SUCCESS;
 // }
 
-RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables,
-    const ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context, bool is_having)
+RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables, ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context, bool is_having)
 {
   RC rc = RC::SUCCESS;
 
@@ -152,18 +151,19 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
 
   // 绑定左表达式
   vector<unique_ptr<Expression>> bound_left_expressions;
-  // 注意：condition.left_expr 是 const，需要复制
-  unique_ptr<Expression> left_expr_copy;
+  
   // 子查询中 exists 语句可能没有左表达式，这里需要注意
   if (condition.left_expr != nullptr) {
+    // 除 having 外条件中不允许出现聚合表达式
     if(condition.left_expr->type() == ExprType::UNBOUND_AGGREGATION && !is_having) {
       LOG_WARN("aggregation expression is not allowed in where clause");
       delete filter_unit;
       return RC::INVALID_ARGUMENT;
     }
-    left_expr_copy = condition.left_expr->copy();
   }
-  rc = expression_binder.bind_expression(left_expr_copy, bound_left_expressions);
+  // 取消使用 copy，因为 copy 可能出问题
+  unique_ptr<Expression> &left_expr = condition.left_expr;
+  rc = expression_binder.bind_expression(left_expr, bound_left_expressions);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to bind left expression. rc=%s", strrc(rc));
     delete filter_unit;
@@ -171,7 +171,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   }
 
   // 可有可无的检测
-  if (left_expr_copy != nullptr && bound_left_expressions.size() != 1) {
+  if (left_expr != nullptr && bound_left_expressions.size() != 1) {
     LOG_WARN("invalid left expression. bound expression size=%d", bound_left_expressions.size());
     delete filter_unit;
     return RC::INVALID_ARGUMENT;
@@ -179,17 +179,15 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
 
   // 绑定右表达式
   vector<unique_ptr<Expression>> bound_right_expressions;
-  unique_ptr<Expression> right_expr_copy;
-  // 注意：condition.right_expr 是 const，需要复制
   if (condition.right_expr != nullptr) {
     if(condition.right_expr->type() == ExprType::UNBOUND_AGGREGATION && !is_having) {
       LOG_WARN("aggregation expression is not allowed in where clause");
       delete filter_unit;
       return RC::INVALID_ARGUMENT;
     }
-    right_expr_copy = condition.right_expr->copy();
   }
-  rc = expression_binder.bind_expression(right_expr_copy, bound_right_expressions);
+  unique_ptr<Expression> &right_expr = condition.right_expr;
+  rc = expression_binder.bind_expression(right_expr, bound_right_expressions);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to bind right expression. rc=%s", strrc(rc));
     delete filter_unit;
@@ -197,15 +195,19 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   }
 
   // 可有可无的检测
-  if (right_expr_copy != nullptr && bound_right_expressions.size() != 1) {
+  if (right_expr != nullptr && bound_right_expressions.size() != 1) {
     LOG_WARN("invalid right expression. bound expression size=%d", bound_right_expressions.size());
     delete filter_unit;
     return RC::INVALID_ARGUMENT;
   }
 
   // 设置绑定后的表达式
-  filter_unit->set_left(std::move(bound_left_expressions[0]));
-  filter_unit->set_right(std::move(bound_right_expressions[0]));
+  if( !bound_left_expressions.empty()) {
+    filter_unit->set_left(std::move(bound_left_expressions[0]));
+  }
+  if( !bound_right_expressions.empty()) {
+    filter_unit->set_right(std::move(bound_right_expressions[0]));
+  }
 
   return RC::SUCCESS;
 }
