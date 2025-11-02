@@ -885,20 +885,6 @@ RC FunctionExpr::calc_round(const Value &input, Value &result) const
   }
 
   float value = 0.0f;
-  // 考虑多类型示例：根据输入类型获取浮点值
-  // if (input.attr_type() == AttrType::INTS) {
-  //   value = static_cast<float>(input.get_int());
-  // } else if (input.attr_type() == AttrType::FLOATS) {
-  //   value = input.get_float();
-  // } else {
-  //   // 尝试转换字符串为浮点数
-  //   try {
-  //     value = std::stof(input.to_string());
-  //   } catch (...) {
-  //     LOG_WARN("failed to convert value to float for ROUND function");
-  //     return RC::INVALID_ARGUMENT;
-  //   }
-  // }
   value = input.get_float();
 
   // 检查是否有第二个参数（小数位数）
@@ -912,6 +898,12 @@ RC FunctionExpr::calc_round(const Value &input, Value &result) const
     decimal_places = additional_param_.get_int();
   }
 
+  if(decimal_places == 0){
+    // 若小数位数为 0，直接丢弃小数部分
+    int rounded = static_cast<int>(value);
+    result.set_float(rounded);
+    return RC::SUCCESS;
+  }
   // 将小数点向右移动 decimal_places（若为负数，则向左移动）
   // 位，保证小数点在所要求的舍入位置末尾，对该整数进行四舍五入后再将小数点移回
   float multiplier = std::pow(10.0f, decimal_places);
