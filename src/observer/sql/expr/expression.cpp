@@ -926,7 +926,7 @@ RC FunctionExpr::calc_date_format(const Value &input, Value &result) const
   // 题目要求输入必须是日期字符串类型，否则返回错误
   // 尝试将 input 转换成 date 类型，以验证其为日期字符串
   Value date_value;
-  RC    rc = input.cast_to(input, AttrType::CHARS, date_value);
+  RC    rc = input.cast_to(input, AttrType::DATES, date_value);
   if (rc != RC::SUCCESS) {
     LOG_WARN("DATE_FORMAT function requires a date string input");
     return rc;

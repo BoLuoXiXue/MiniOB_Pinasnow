@@ -143,7 +143,8 @@ RC UpdatePhysicalOperator::open(Trx *trx)
         new_record.copy_data(old_record.data(), old_record.len());
         
         for (const auto& field_info : update_fields_) {
-            new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
+            // 注意 rc 赋值
+            rc = new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
             if (RC::SUCCESS != rc) {
               LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
               return rc;

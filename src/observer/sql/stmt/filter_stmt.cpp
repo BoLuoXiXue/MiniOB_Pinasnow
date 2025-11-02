@@ -156,6 +156,11 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   unique_ptr<Expression> left_expr_copy;
   // 子查询中 exists 语句可能没有左表达式，这里需要注意
   if (condition.left_expr != nullptr) {
+    if(condition.left_expr->type() == ExprType::UNBOUND_AGGREGATION) {
+      LOG_WARN("aggregation expression is not allowed in where clause");
+      delete filter_unit;
+      return RC::INVALID_ARGUMENT;
+    }
     left_expr_copy = condition.left_expr->copy();
   }
   rc = expression_binder.bind_expression(left_expr_copy, bound_left_expressions);
@@ -177,6 +182,11 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   unique_ptr<Expression> right_expr_copy;
   // 注意：condition.right_expr 是 const，需要复制
   if (condition.right_expr != nullptr) {
+    if(condition.right_expr->type() == ExprType::UNBOUND_AGGREGATION) {
+      LOG_WARN("aggregation expression is not allowed in where clause");
+      delete filter_unit;
+      return RC::INVALID_ARGUMENT;
+    }
     right_expr_copy = condition.right_expr->copy();
   }
   rc = expression_binder.bind_expression(right_expr_copy, bound_right_expressions);
