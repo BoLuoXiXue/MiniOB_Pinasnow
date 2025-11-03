@@ -45,6 +45,7 @@ enum class PhysicalOperatorType
   PROJECT,
   PROJECT_VEC,
   CALC,
+  UNION,
   STRING_LIST,
   DELETE,
   INSERT,

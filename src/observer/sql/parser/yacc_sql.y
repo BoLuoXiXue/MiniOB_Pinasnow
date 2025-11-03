@@ -75,6 +75,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         UNIQUE
         CALC
         SELECT
+        UNION
+        ALL
         DESC
         SHOW
         SYNC
@@ -211,6 +213,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <sql_node>            set_variable_stmt
 %type <sql_node>            help_stmt
 %type <sql_node>            exit_stmt
+%type <sql_node>            single_select_stmt
 %type <sql_node>            command_wrapper
 // commands should be a list but I use a single command instead
 %type <sql_node>            commands
@@ -541,10 +544,31 @@ update_set_list:
       delete $5;
     }
     ;
-select_stmt:        /*  select 语句的语法解析树*/
+select_stmt:        /* select 语句的语法解析树, 支持 UNION */
+    single_select_stmt
+    {
+      $$ = $1;
+    }
+    | select_stmt UNION ALL single_select_stmt
+    {
+      $$ = new ParsedSqlNode(SCF_UNION);
+      $$->union_.is_all = true;
+      $$->union_.left_select = unique_ptr<ParsedSqlNode>($1);
+      $$->union_.right_select = unique_ptr<ParsedSqlNode>($4);
+    }
+    | select_stmt UNION single_select_stmt
+    {
+      $$ = new ParsedSqlNode(SCF_UNION);
+      $$->union_.is_all = false;
+      $$->union_.left_select = unique_ptr<ParsedSqlNode>($1);
+      $$->union_.right_select = unique_ptr<ParsedSqlNode>($3);
+    }
+    ;
+
+single_select_stmt:        /* 当 select 语句不包含union时，执行原始的select语句（也就是单个查询） */
     SELECT expression_list FROM rel_list where group_by
     {
-      $$ = new ParsedSqlNode(SCF_SELECT);
+      $$ = new ParsedSqlNode(SCF_SELECT); 
       if ($2 != nullptr) {
         $$->selection.expressions.swap(*$2);
         delete $2;
@@ -566,6 +590,7 @@ select_stmt:        /*  select 语句的语法解析树*/
       }
     }
     ;
+
 calc_stmt:
     CALC expression_list
     {

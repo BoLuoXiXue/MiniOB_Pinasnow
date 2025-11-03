@@ -44,6 +44,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/hash_group_by_physical_operator.h"
 #include "sql/operator/scalar_group_by_physical_operator.h"
 #include "sql/operator/table_scan_vec_physical_operator.h"
+#include "sql/operator/union_logical_operator.h"
+#include "sql/operator/union_physical_operator.h"
 #include "sql/optimizer/physical_plan_generator.h"
 
 using namespace std;
@@ -77,11 +79,9 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
       return create_plan(static_cast<DeleteLogicalOperator &>(logical_operator), oper, session);
     } break;
 
-    // vvvvvvvvvv 新增 case vvvvvvvvvv
     case LogicalOperatorType::UPDATE: {
       return create_plan(static_cast<UpdateLogicalOperator &>(logical_operator), oper, session);
     } break;
-    // ^^^^^^^^^^ 新增 case ^^^^^^^^^^
 
     case LogicalOperatorType::EXPLAIN: {
       return create_plan(static_cast<ExplainLogicalOperator &>(logical_operator), oper, session);
@@ -93,6 +93,10 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
 
     case LogicalOperatorType::GROUP_BY: {
       return create_plan(static_cast<GroupByLogicalOperator &>(logical_operator), oper, session);
+    } break;
+
+    case LogicalOperatorType::UNION: {
+      return create_plan(static_cast<UnionLogicalOperator &>(logical_operator), oper, session);
     } break;
 
     default: {
@@ -509,5 +513,36 @@ RC PhysicalPlanGenerator::create_vec_plan(ExplainLogicalOperator &explain_oper, 
   }
 
   oper = std::move(explain_physical_oper);
+  return rc;
+}
+
+RC PhysicalPlanGenerator::create_plan(UnionLogicalOperator &union_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
+{
+  RC rc = RC::SUCCESS;
+  auto &children = union_oper.children();
+  if (children.size() != 2) {
+    LOG_WARN("UnionLogicalOperator should have two children");
+    return RC::INTERNAL;
+  }
+
+  unique_ptr<PhysicalOperator> left_phy_plan;
+  rc = create(*children[0], left_phy_plan, session);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("failed to create left physical plan for union", strrc(rc));
+    return rc;
+  }
+
+  unique_ptr<PhysicalOperator> right_phy_plan;
+  rc = create(*children[1], right_phy_plan, session);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("failed to create right physical plan for union", strrc(rc));
+    return rc;
+  }
+
+  auto union_phy_oper = make_unique<UnionPhysicalOperator>(union_oper.is_all());
+  union_phy_oper->add_child(std::move(left_phy_plan));
+  union_phy_oper->add_child(std::move(right_phy_plan));
+
+  oper = std::move(union_phy_oper);
   return rc;
 }

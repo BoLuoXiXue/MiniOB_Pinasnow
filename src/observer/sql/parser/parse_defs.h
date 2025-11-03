@@ -267,6 +267,17 @@ struct ExplainSqlNode
 };
 
 /**
+ * @brief 描述一个UNION语句
+ * @ingroup SQLParser
+ */
+struct UnionSqlNode
+{
+  bool is_all;                          ///< 是否为 UNION ALL
+  unique_ptr<ParsedSqlNode> left_select;  ///< 左边的查询
+  unique_ptr<ParsedSqlNode> right_select; ///< 右边的查询
+};
+
+/**
  * @brief 解析SQL语句出现了错误
  * @ingroup SQLParser
  * @details 当前解析时并没有处理错误的行号和列号
@@ -287,6 +298,7 @@ enum SqlCommandFlag
   SCF_ERROR = 0,
   SCF_CALC,
   SCF_SELECT,
+  SCF_UNION,
   SCF_INSERT,
   SCF_UPDATE,
   SCF_DELETE,
@@ -319,6 +331,7 @@ public:
   ErrorSqlNode        error;
   CalcSqlNode         calc;
   SelectSqlNode       selection;
+  UnionSqlNode        union_; // 在 C/C++语言中，union 是一个保留关键字，因此使用 union_ 作为成员变量名
   InsertSqlNode       insertion;
   DeleteSqlNode       deletion;
   UpdateSqlNode       update;

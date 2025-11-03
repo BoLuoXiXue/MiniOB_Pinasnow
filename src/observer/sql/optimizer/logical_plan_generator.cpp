@@ -14,7 +14,8 @@
 #include "sql/operator/project_logical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
 #include "sql/operator/group_by_logical_operator.h"
-#include "sql/operator/update_logical_operator.h" // <-- 新增
+#include "sql/operator/union_logical_operator.h"
+#include "sql/operator/update_logical_operator.h"
 
 #include "sql/stmt/calc_stmt.h"
 #include "sql/stmt/delete_stmt.h"
@@ -22,7 +23,8 @@
 #include "sql/stmt/filter_stmt.h"
 #include "sql/stmt/insert_stmt.h"
 #include "sql/stmt/select_stmt.h"
-#include "sql/stmt/update_stmt.h" // <--- 在这里添加这一行
+#include "sql/stmt/union_stmt.h"
+#include "sql/stmt/update_stmt.h"
 #include "sql/stmt/stmt.h"
 
 #include "sql/expr/expression_iterator.h"
@@ -44,6 +46,12 @@ RC LogicalPlanGenerator::create(Stmt *stmt, unique_ptr<LogicalOperator> &logical
       SelectStmt *select_stmt = static_cast<SelectStmt *>(stmt);
 
       rc = create_plan(select_stmt, logical_operator);
+    } break;
+
+    case StmtType::UNION: {
+      UnionStmt *union_stmt = static_cast<UnionStmt *>(stmt);
+
+      rc = create_plan(union_stmt, logical_operator);
     } break;
 
     case StmtType::INSERT: {
@@ -147,6 +155,64 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
   logical_operator = std::move(*last_oper);
   return RC::SUCCESS;
+}
+
+  RC LogicalPlanGenerator::create_plan(UnionStmt *union_stmt, unique_ptr<LogicalOperator> &logical_operator)
+{
+  RC rc = RC::SUCCESS;
+  unique_ptr<LogicalOperator> left_plan;
+  unique_ptr<LogicalOperator> right_plan;
+
+  // 递归调用 create 方法为左子查询生成逻辑计划
+  rc = create(const_cast<Stmt *>(union_stmt->left_stmt()), left_plan);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("failed to create logical plan for left child of union", strrc(rc));
+    return rc;
+  }
+
+  // 递归调用 create 方法为右子查询生成逻辑计划
+  rc = create(const_cast<Stmt *>(union_stmt->right_stmt()), right_plan);
+  if (RC::SUCCESS != rc) {
+    LOG_WARN("failed to create logical plan for right child of union", strrc(rc));
+    return rc;
+  }
+  
+  // 验证左右子查询的列数是否匹配
+  // 辅助函数：从逻辑计划树的根节点向下遍历，找到第一个ProjectLogicalOperator
+  auto find_projection = [](LogicalOperator* op) -> const ProjectLogicalOperator* {
+      LogicalOperator* current = op;
+      while (current != nullptr) {
+          if (current->type() == LogicalOperatorType::PROJECTION) {
+              return static_cast<const ProjectLogicalOperator*>(current);
+          }
+          if (current->children().empty()) {
+              return nullptr;
+          }
+          current = current->children()[0].get();
+      }
+      return nullptr;
+  };
+
+  const ProjectLogicalOperator* left_proj = find_projection(left_plan.get());
+  const ProjectLogicalOperator* right_proj = find_projection(right_plan.get());
+
+  if (left_proj == nullptr || right_proj == nullptr) {
+      LOG_WARN("Internal error: could not determine column count for UNION subquery.");
+      return RC::INTERNAL; 
+  }
+
+  if (left_proj->expressions().size() != right_proj->expressions().size()) {
+      LOG_WARN("The used SELECT statements have a different number of columns.");
+      return RC::SCHEMA_COLUMN_MISMATCH;
+  }
+
+  // 创建 LogicalUnionOperator 并将左右子计划作为其子节点
+  unique_ptr<UnionLogicalOperator> union_op = make_unique<UnionLogicalOperator>(union_stmt->is_all());
+  union_op->add_child(std::move(left_plan));
+  union_op->add_child(std::move(right_plan));
+
+  logical_operator = std::move(union_op);
+  return rc;
 }
 
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)

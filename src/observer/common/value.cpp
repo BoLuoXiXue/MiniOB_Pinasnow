@@ -412,3 +412,29 @@ bool Value::get_boolean() const
   }
   return false;
 }
+
+size_t Value::hash() const
+{
+  std::hash<int> int_hasher;
+  std::hash<float> float_hasher;
+  std::hash<bool> bool_hasher;
+  std::hash<string_view> string_hasher;
+
+  switch (attr_type_) {
+    case AttrType::INTS:
+    case AttrType::DATES: // DATES 也存储为 int
+      return int_hasher(value_.int_value_);
+    case AttrType::FLOATS:
+      return float_hasher(value_.float_value_);
+    case AttrType::BOOLEANS:
+      return bool_hasher(value_.bool_value_);
+    case AttrType::CHARS:
+      if (value_.pointer_value_ == nullptr) {
+        return 0;
+      }
+      return string_hasher(string_view(value_.pointer_value_, length_));
+    default:
+      // 对于未定义或其他类型，返回一个固定的哈希值
+      return 0;
+  }
+}
