@@ -400,16 +400,41 @@ RC RecordFileHandler::update_record(const RID &rid, const char *data)
     return RC::RECORD_INVALID_RID;
   }
 
+  // 缺陷: 只是覆盖数据，
+  //       没有释放旧的 LOB 数据，导致存储泄露。
+  // 修复: 在更新前，获取旧记录，并调用本类中的 private LOB 释放函数。
+  //       这封装了 LOB 逻辑，上层 (HeapTableEngine) 
+  //       无需任何更改。
+
   unique_ptr<RecordPageHandler> page_handler(RecordPageHandler::create(storage_format_));
 
-  RC rc = page_handler->init(*disk_buffer_pool_, *log_handler_, rid.page_num, ReadWriteMode::READ_WRITE);
+  // 在 init 时传递 lob_handler
+  RC rc = page_handler->init(*disk_buffer_pool_, *log_handler_, rid.page_num, ReadWriteMode::READ_WRITE, lob_handler_);
   if (OB_FAIL(rc)) {
     LOG_ERROR("Failed to init record page handler for update. page number=%d. rc=%s", rid.page_num, strrc(rc));
     return rc;
   }
 
-  // 调用底层的页面原地更新方法
-  // RowRecordPageHandler::update_record 已经存在并且逻辑正确
+  // 1. 在更新前，获取旧记录的 LOB
+  if (lob_handler_ != nullptr && !text_fields_.empty()) {
+    Record old_record;
+    // get_record (RowRecordPageHandler::get_record)
+    // 返回的是指向页面内存的 *原始* 记录 (包含 LobRef)，这正是我们需要的。
+    RC read_rc = page_handler->get_record(rid, old_record); 
+    
+    if (OB_SUCC(read_rc)) {
+      // 2. 释放旧记录的 LOB 数据
+      // release_lob_for_record 
+      // 是本类的 private 函数，封装性良好。
+      release_lob_for_record(old_record);
+    } else if (read_rc != RC::RECORD_NOT_EXIST) {
+      LOG_WARN("failed to fetch record before LOB cleanup on update. rid=%s, rc=%s",
+          rid.to_string().c_str(),
+          strrc(read_rc));
+    }
+  }
+
+  // 3. 调用底层的页面原地更新方法，写入新数据 (data)
   rc = page_handler->update_record(rid, data);
 
   // cleanup() 会自动处理 unlatch 和 unpin

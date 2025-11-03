@@ -422,3 +422,49 @@ RC Table::drop_physical_files()
   
   return rc;
 }
+
+// 实现新的 LOB 感知翻译函数
+RC Table::build_updated_record(const Record &old_record,
+                                 const std::vector<UpdateFieldInfo> &fields,
+                                 Record &new_record)
+{
+  RC rc = RC::SUCCESS;
+  
+  // 1. 复制旧记录的完整数据 (包括所有未更改的字段和 LobRef)
+  rc = new_record.copy_data(old_record.data(), old_record.len());
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to copy old record buffer during update build", "rc", strrc(rc));
+    return rc;
+  }
+  new_record.set_rid(old_record.rid());
+
+  // 2. 遍历需要更新的字段
+  for (const auto& field_info : fields) {
+    const FieldMeta* field = field_info.field;
+    const Value& value = field_info.value;
+    
+    // 3. [复用] 调用已有的、LOB 感知的 `set_value_to_record`
+    //    这个函数知道如何处理 TEXTS (调用 LOB Handler)
+    //    和所有其他类型 (调用 memcpy)。
+    
+    // 类型不匹配则进行类型转换 (逻辑同 make_record)
+    if (field->type() != value.attr_type()) {
+      Value real_value;
+      rc = Value::cast_to(value, field->type(), real_value);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to cast value during update build. field=%s", field->name());
+        return rc;
+      }
+      rc = set_value_to_record(new_record.data(), real_value, field);
+    } else {
+      rc = set_value_to_record(new_record.data(), value, field);
+    }
+
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to set value to record during update build", "field", field->name(), "rc", strrc(rc));
+      return rc;
+    }
+  }
+
+  return RC::SUCCESS;
+}

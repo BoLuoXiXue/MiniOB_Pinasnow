@@ -431,9 +431,7 @@ private:
   LobFileHandler        *lob_handler_ = nullptr;
   vector<const FieldMeta *> text_fields_;
   
-// 修复: 将 LOB 释放函数设为 public, 以便存储引擎 (HeapTableEngine) 
-//       可以在不删除记录的情况下调用它，从而修复存储泄露。
-public:
+private:
   void release_lob_for_record(const Record &record);
 };
 

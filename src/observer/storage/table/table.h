@@ -21,6 +21,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/types.h"
 #include "common/lang/span.h"
 #include "common/lang/functional.h"
+#include "sql/stmt/update_stmt.h"
+#include <vector>
 
 struct RID;
 class Record;
@@ -82,6 +84,21 @@ public:
    * @param record    生成的记录数据
    */
   RC make_record(int value_num, const Value *values, Record &record);
+
+  // ------------------- [BEGIN 低耦合修复 缺陷 2a] -------------------
+  // 修复: 添加一个辅助函数，让 Table 层 (而不是 SQL 执行层) 
+  //       负责将更新的 Values (包括 LOB) 正确 "翻译" 到 
+  //       Record 缓冲区中。
+  /**
+   * @brief 基于旧记录，生成一个包含更新后数据的新记录
+   * @param old_record 原始记录 (用于复制)
+   * @param fields     包含新 Value 的字段列表
+   * @param new_record [out] 生成的新记录
+   */
+  RC build_updated_record(const Record &old_record,
+                            const std::vector<UpdateFieldInfo> &fields,
+                            Record &new_record);
+  // -------------------- [END 低耦合修复 缺陷 2a] --------------------
 
   /**
    * @brief 在当前的表中插入一条记录

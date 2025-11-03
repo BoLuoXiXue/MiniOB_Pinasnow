@@ -528,58 +528,37 @@ RC HeapTableEngine::drop_physical_files()
 
 RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
 {
+    // [低耦合实现]: 此函数只关心索引是否被更新，不关心 LOB。
     const TableMeta &meta = *table_meta_;
-    bool needs_slow_path = false; // [修复] 变量重命名
-
-    // ------------------- [BEGIN 兼容性修复 缺陷 3b] -------------------
-    // 缺陷: 只检查了索引列。
-    // 修复: 增加一个循环来检查 LOB 列 (TEXTS)。
+    bool indexed_col_updated = false;
 
     // 1. 检查索引列 (保留原有逻辑)
     for (int i = 0; i < meta.index_num(); ++i) {
         const IndexMeta *index_meta = meta.index(i);
-        // TODO: 这是一个潜在的bug，如果索引有多个字段，这里只检查了第一个
-        const FieldMeta *field = meta.field(index_meta->field()); 
+        const FieldMeta *field = meta.field(index_meta->field());
 
         if (field != nullptr) {
             if (std::memcmp(old_record.data() + field->offset(), 
                             new_record.data() + field->offset(), 
                             field->len()) != 0)
             {
-                needs_slow_path = true; 
+                indexed_col_updated = true;
                 break;
             }
         }
     }
+    
+    // [修复] 删除你当前代码中检查 LOB 的 "if (!needs_slow_path) { ... }" 
+    //        (如你所提供的) 的所有逻辑。
 
-    // 2. [新逻辑] 检查 LOB 列
-    if (!needs_slow_path) {
-        for (int i = 0; i < meta.field_num(); ++i) {
-            const FieldMeta *field = meta.field(i);
-            if (field->type() == AttrType::TEXTS) {
-                // LOB 列总是 16 字节 (LobRef 大小)
-                if (std::memcmp(old_record.data() + field->offset(), 
-                                new_record.data() + field->offset(), 
-                                LOB_REF_SIZE) != 0)
-                {
-                    needs_slow_path = true;
-                    break;
-                }
-            }
-        }
-    }
-    // -------------------- [END 兼容性修复 缺陷 3b] --------------------
-
-
-    // 3. 根据检查结果选择执行路径
-    if (needs_slow_path) { 
-        // --- 慢速路径：调用 LOB 和索引感知的更新函数 ---
-        LOG_TRACE("HeapTableEngine: Performing index/LOB-aware update.");
+    // 2. 根据检查结果选择执行路径 (保留原有逻辑)
+    if (indexed_col_updated) {
+        // --- 慢速路径：调用索引感知的更新函数 ---
+        LOG_TRACE("HeapTableEngine: Performing index-aware in-place update.");
         return this->update_record_with_trx(old_record, new_record, trx);
     } else {
-        // --- 快速路径：原地更新 (仅用于非索引、非LOB字段) ---
-        // 此路径 100% 保留了原有功能。
-        LOG_TRACE("HeapTableEngine: Performing in-place update for non-indexed/non-LOB column.");
+        // --- 快速路径：原地更新 (用于非索引字段) ---
+        LOG_TRACE("HeapTableEngine: Performing in-place update for non-indexed column.");
         Record record_for_inplace_update = new_record;
         record_for_inplace_update.set_rid(old_record.rid()); 
         return this->update_record_inplace(record_for_inplace_update);
@@ -588,20 +567,22 @@ RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, 
 
 RC HeapTableEngine::update_record_inplace(const Record &record)
 {
+    // [低耦合实现]: 此函数保持不变。
     if (!record.rid().is_valid()) {
         return RC::INVALID_ARGUMENT;
     }
-    // 直接调用底层的 RecordFileHandler 进行原地更新
-    // 注意：这里完全没有调用任何与索引相关的函数！
+    // 它调用的 record_handler_->update_record() 将被我们修复为 LOB 感知。
     return record_handler_->update_record(record.rid(), record.data());
 }
 
 RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
 {
+  // [低耦合实现]: 此函数只关心索引，不关心 LOB。
+  // LOB 泄露将在底层的 update_record_inplace() 调用中被修复。
+  
   RC rc = RC::SUCCESS;
 
   // ===================== 阶段一：前置检查 (Pre-check) =====================
-  // (保留你原有的索引检查逻辑)
   for (Index *index : indexes_) {
     rc = index->check_unique_conflict(new_record, old_record);
     if (rc != RC::SUCCESS) {
@@ -610,50 +591,29 @@ RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Recor
   }
 
   // ===================== 阶段二：执行 (Execution) =====================
-  // 
-  // 缺陷: 的原始逻辑会调用
-  //       `update_record_inplace`，
-  //       这是一个非 LOB 感知的调用，导致存储泄露。
-  // 修复: 在保留原有索引逻辑的同时，插入 LOB 释放步骤。
-
+  
   // 步骤 1: 删除旧记录对应的所有索引条目。
-  // (保留原有逻辑)
   rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
     return rc;
   }
 
-  // [新逻辑] 步骤 1.5: 释放旧记录的 LOB 数据
-  // (我们已在 3a 步中将此函数设为 public)
-  if (record_handler_ != nullptr) {
-      // old_record 包含旧的 LobRef
-      record_handler_->release_lob_for_record(old_record);
-  } else {
-      LOG_ERROR("Record handler is null during LOB update", "table", table_meta_->name());
-      return RC::INTERNAL;
-  }
-
   // 步骤 2: 原地更新数据行本身。
-  // (保留原有逻辑)
-  // `new_record` 已由 缺陷 2 的修复 
-  // 准备好了正确的新 LobRef。
   Record record_for_update = new_record;
   record_for_update.set_rid(old_record.rid());
 
+  // 这里的调用将转到 update_record_inplace -> record_handler_->update_record
   rc = update_record_inplace(record_for_update);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to perform in-place update after deleting index entries.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 理论上这里需要事务回滚
     return rc;
   }
 
   // 步骤 3: 为新记录插入所有索引条目。
-  // (保留原有逻辑)
   rc = insert_entry_of_indexes(new_record.data(), old_record.rid());
   if (rc != RC::SUCCESS) {
-    LOG_ERROR("Failed to insert new index entries after in-place update.", "table", table_meta_->name(), "rc", strrc(rc));
-    // 理论上这里需要事务回滚
+    LOG_ERROR("Failed to insert new index entries after in-place update. This should not happen after pre-check.", "table", table_meta_->name(), "rc", strrc(rc));
     return rc;
   }
 
