@@ -117,72 +117,78 @@ RC MvccTrx::insert_record(Table *table, Record &record)
   Field end_field;
   trx_fields(table, begin_field, end_field);
 
+  // 1. 设置 MVCC 字段 (begin_xid 设为负的 trx_id)
   begin_field.set_int(record, -trx_id_);
   end_field.set_int(record, trx_kit_.max_trx_id());
 
+  // 2. 物理插入 (table->insert_record 会调用 HeapTableEngine::insert_record)
+  //   
   RC rc = table->insert_record(record);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to insert record into table. rc=%s", strrc(rc));
     return rc;
   }
 
+  // 3. 记录事务日志 (用于 REDO)
   rc = log_handler_.insert_record(trx_id_, table, record.rid());
   ASSERT(rc == RC::SUCCESS, "failed to append insert record log. trx id=%d, table id=%d, rid=%s, record len=%d, rc=%s",
          trx_id_, table->table_id(), record.rid().to_string().c_str(), record.len(), strrc(rc));
 
-  operations_.push_back(Operation(Operation::Type::INSERT, table, record.rid()));
+  // 4. 存储操作 (用于 ROLLBACK)
+  //    使用新的 Operation 构造函数，存储完整记录的拷贝
+  operations_.push_back(Operation(Operation::Type::INSERT, table, record));
   return rc;
 }
 
 RC MvccTrx::delete_record(Table *table, Record &record)
 {
-  // === 新增逻辑 ===
-  // // 核心修改 
-  // // 步骤 1: 在执行任何操作前，首先删除该记录在所有索引中的条目。确保了索引与即将被逻辑删除的数据保持一致。
-  // RC rc = table->delete_all_index_entries(record);
-  // if (rc != RC::SUCCESS) {
-  //   LOG_WARN("failed to delete index entries during logical delete. rc=%s", strrc(rc));
-  //   return rc;
-  // }
-
-  // === 原始逻辑 ===
   Field begin_field;
   Field end_field;
   trx_fields(table, begin_field, end_field);
 
   RC delete_result = RC::SUCCESS;
 
-  // 注意：前者在这里重新定义 rc 变量
+  // 我们必须在修改它之前，获取并存储旧记录的*完整拷贝*，用于回滚。
+  Record old_record_copy;
+  RC rc_get = table->get_record(record.rid(), old_record_copy);
+  if (rc_get != RC::SUCCESS) {
+      LOG_WARN("failed to get record before deleting. rid=%s, rc=%s", 
+               record.rid().to_string().c_str(), strrc(rc_get));
+      return rc_get;
+  }
+
+  // 1. 访问页面并*原地*更新 end_xid (逻辑删除)
   RC rc = table->visit_record(record.rid(), [this, table, &delete_result, &end_field](Record &inplace_record) -> bool {
-    // === 后者中此处变量命名不同（rc_visit），已恢复原状 ===
-    RC rc = this->visit_record(table, inplace_record, ReadWriteMode::READ_WRITE);
-    if (OB_FAIL(rc)) {
-      delete_result = rc;
-      return false;
+    // 检查可见性
+    RC rc_visit = this->visit_record(table, inplace_record, ReadWriteMode::READ_WRITE);
+    if (OB_FAIL(rc_visit)) {
+      delete_result = rc_visit;
+      return false; // 停止 visit
     }
 
+    // 标记为逻辑删除 (end_xid 设为负的 trx_id)
     end_field.set_int(inplace_record, -trx_id_);
-    return true;
+    return true; // 标记为已更新
   });
 
   if (OB_FAIL(rc)) {
-    // === 后者日志消息不同（多了 for logical delete）===
-    LOG_WARN("failed to visit record. rc=%s", strrc(rc));
+    LOG_WARN("failed to visit record for logical delete. rc=%s", strrc(rc));
     return rc;
   }
 
   if (OB_FAIL(delete_result)) {
-    // === 后者日志消息不同（多了 for logical delete）===
-    LOG_TRACE("record is not visible. rid=%s, rc=%s", record.rid().to_string().c_str(), strrc(delete_result));
+    LOG_TRACE("record is not visible for delete. rid=%s, rc=%s", record.rid().to_string().c_str(), strrc(delete_result));
     return delete_result;
   }
 
-  // // 步骤 3: 记录逻辑删除的日志
+  // 2. 记录事务日志 (用于 REDO)
   rc = log_handler_.delete_record(trx_id_, table, record.rid());
   ASSERT(rc == RC::SUCCESS, "failed to append delete record log. trx id=%d, table id=%d, rid=%s, record len=%d, rc=%s",
       trx_id_, table->table_id(), record.rid().to_string().c_str(), record.len(), strrc(rc));
 
-  operations_.push_back(Operation(Operation::Type::DELETE, table, record.rid()));
+  // 3. 存储操作 (用于 ROLLBACK)
+  //    使用新的 Operation 构造函数，存储 `old_record_copy`
+  operations_.push_back(Operation(Operation::Type::DELETE, table, old_record_copy));
 
   return RC::SUCCESS;
 }
@@ -190,26 +196,39 @@ RC MvccTrx::delete_record(Table *table, Record &record)
 
 RC MvccTrx::update_record(Table *table, Record &old_record, Record &new_record)
 {
-  // 步骤1：逻辑删除旧记录。
-  // 这个函数会检查并发冲突，并将旧记录的 end_xid 标记为当前事务ID，
-  // 同时记录删除日志，并将操作添加到事务的操作列表中。
-  RC rc = delete_record(table, old_record);
-  if (RC::SUCCESS != rc) {
-    LOG_WARN("Failed to mark old record as deleted during update", "rc", strrc(rc));
+  // 1. 确保事务已启动
+  RC rc = start_if_need();
+  if (OB_FAIL(rc)) {
     return rc;
   }
 
-  // 步骤2：插入新版本的记录。
-  // 这个函数会将新记录的 begin_xid 标记为当前事务ID，
-  // 然后物理插入这条新记录，记录插入日志，并将操作添加到事务的操作列表中。
-  rc = insert_record(table, new_record);
-  if (RC::SUCCESS != rc) {
-    LOG_WARN("Failed to insert new record during update", "rc", strrc(rc));
-    // 如果插入失败，整个事务最终会回滚，
-    // 回滚操作会撤销步骤1中对旧记录的“删除标记”，从而保证原子性。
+  // 2. 设置新记录的 MVCC 头部字段
+  Field begin_field;
+  Field end_field;
+  trx_fields(table, begin_field, end_field);
+
+  begin_field.set_int(new_record, -trx_id_);
+  end_field.set_int(new_record, trx_kit_.max_trx_id());
+
+  // 3. 调用 HeapTableEngine 中 *正确* 的 "原地更新" 函数
+  //    (table->update_record_with_trx)
+  //    这个函数会正确处理：唯一性检查、删除旧索引、原地更新数据、插入新索引。
+  rc = table->update_record_with_trx(old_record, new_record, this);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to execute in-place update in storage engine", "rc", strrc(rc));
+    return rc;
   }
+
+  // 4. 记录事务日志 (用于 REDO)
+  //    注意: 我们不需要为 UPDATE 记录单独的 MvccTrxLog，
+  //    因为存储引擎（RecordManager 和 BplusTree）已经记录了
+  //    所有必要的物理/生理日志（WAL）。
+
+  // 5. 存储操作 (用于 ROLLBACK)
+  //    使用新的 Operation 构造函数，存储新旧记录的拷贝
+  operations_.push_back(Operation(Operation::Type::UPDATE, table, old_record, new_record));
   
-  return rc;
+  return RC::SUCCESS;
 }
 
 RC MvccTrx::visit_record(Table *table, Record &record, ReadWriteMode mode)
@@ -310,12 +329,15 @@ RC MvccTrx::commit_with_trx_id(int32_t commit_xid)
   started_ = false;
 
   for (const Operation &operation : operations_) {
+    // 在 switch 外部获取 table 和 trx 字段
+    Table *table = operation.table();
+    Field  begin_xid_field, end_xid_field;
+    trx_fields(table, begin_xid_field, end_xid_field);
+
     switch (operation.type()) {
       case Operation::Type::INSERT: {
-        RID    rid(operation.page_num(), operation.slot_num());
-        Table *table = operation.table();
-        Field  begin_xid_field, end_xid_field;
-        trx_fields(table, begin_xid_field, end_xid_field);
+        // 从 operation.new_record() 获取 RID
+        RID rid(operation.new_record().rid());
 
         auto record_updater = [this, &begin_xid_field, commit_xid](Record &record) -> bool {
           LOG_DEBUG("before commit insert record. trx id=%d, begin xid=%d, commit xid=%d, lbt=%s",
@@ -328,17 +350,14 @@ RC MvccTrx::commit_with_trx_id(int32_t commit_xid)
           return true;
         };
 
-        rc = operation.table()->visit_record(rid, record_updater);
+        rc = table->visit_record(rid, record_updater);
         ASSERT(rc == RC::SUCCESS, "failed to get record while committing. rid=%s, rc=%s",
                rid.to_string().c_str(), strrc(rc));
       } break;
 
       case Operation::Type::DELETE: {
-        Table *table = operation.table();
-        RID    rid(operation.page_num(), operation.slot_num());
-
-        Field begin_xid_field, end_xid_field;
-        trx_fields(table, begin_xid_field, end_xid_field);
+        // 从 operation.old_record() 获取 RID
+        RID rid(operation.old_record().rid());
 
         auto record_updater = [this, &end_xid_field, commit_xid](Record &record) -> bool {
           (void)this;
@@ -350,8 +369,29 @@ RC MvccTrx::commit_with_trx_id(int32_t commit_xid)
           return true;
         };
 
-        rc = operation.table()->visit_record(rid, record_updater);
+        rc = table->visit_record(rid, record_updater);
         ASSERT(rc == RC::SUCCESS, "failed to get record while committing. rid=%s, rc=%s",
+               rid.to_string().c_str(), strrc(rc));
+      } break;
+
+      case Operation::Type::UPDATE: {
+        // 提交 UPDATE 操作等同于提交 INSERT 操作：
+        // 只需将新版本的 begin_xid 从 -trx_id 改为 commit_xid
+        
+        // 从 operation.new_record() 获取 RID
+        RID rid(operation.new_record().rid()); 
+
+        auto record_updater = [this, &begin_xid_field, commit_xid](Record &record) -> bool {
+          ASSERT(begin_xid_field.get_int(record) == -this->trx_id_ && (!recovering_), 
+                 "got an invalid record while committing UPDATE. begin xid=%d, this trx id=%d",
+                 begin_xid_field.get_int(record), trx_id_);
+          
+          begin_xid_field.set_int(record, commit_xid);
+          return true;
+        };
+
+        rc = table->visit_record(rid, record_updater);
+        ASSERT(rc == RC::SUCCESS, "failed to get record while committing UPDATE. rid=%s, rc=%s",
                rid.to_string().c_str(), strrc(rc));
       } break;
 
@@ -376,49 +416,33 @@ RC MvccTrx::rollback()
   RC rc    = RC::SUCCESS;
   started_ = false;
 
+  // 1. 必须反向遍历 operations_ 列表 (LIFO)
   for (auto iter = operations_.rbegin(), itend = operations_.rend(); iter != itend; ++iter) {
     const Operation &operation = *iter;
+    Table *table = operation.table();
+    
     switch (operation.type()) {
+      
       case Operation::Type::INSERT: {
-        RID    rid(operation.page_num(), operation.slot_num());
-        Table *table = operation.table();
-        // 这里也可以不删除，仅仅给数据加个标识位，等垃圾回收器来收割也行
-        Record record;
-        record.set_rid(rid);
-        if (recovering_) {
-          // 恢复的时候，需要额外判断下当前记录是否还是当前事务拥有。是的话才能删除记录
-          rc = table->get_record(rid, record);
-          if (OB_SUCC(rc)) {
-            Field begin_xid_field, end_xid_field;
-            trx_fields(table, begin_xid_field, end_xid_field);
-            if (begin_xid_field.get_int(record) != -trx_id_) {
-              continue;
-            }
-          } else if (RC::RECORD_NOT_EXIST == rc) {
-            continue;
-          } else {
-            LOG_WARN("failed to get record while rollback. table=%s, rid=%s, rc=%s", 
-                     table->name(), rid.to_string().c_str(), strrc(rc));
-            return rc;
-          }
-        }
-        rc = table->delete_record(record);
-        ASSERT(rc == RC::SUCCESS, "failed to delete record while rollback. rid=%s, rc=%s",
-               rid.to_string().c_str(), strrc(rc));
+        // 回滚 INSERT：物理删除记录 (这会同时删除数据和索引)
+        //
+        // operation.new_record() 包含已插入记录的 RID 和数据
+        rc = table->delete_record(operation.new_record());
+        ASSERT(rc == RC::SUCCESS, "failed to physically delete record while rollback INSERT");
       } break;
 
       case Operation::Type::DELETE: {
-        Table *table = operation.table();
-        RID    rid(operation.page_num(), operation.slot_num());
-
-        ASSERT(rc == RC::SUCCESS, "failed to get record while rollback. rid=%s, rc=%s",
-              rid.to_string().c_str(), strrc(rc));
+        // 回滚 DELETE：
+        // 1. 恢复数据页上的记录
+        // operation.old_record() 包含被删除记录的 RID
+        RID rid(operation.old_record().rid());
         Field begin_xid_field, end_xid_field;
         trx_fields(table, begin_xid_field, end_xid_field);
 
         auto record_updater = [this, &end_xid_field](Record &record) -> bool {
+          // 恢复时，我们只关心是否是本事务加的锁
           if (recovering_ && end_xid_field.get_int(record) != -trx_id_) {
-            return false;
+            return false; // 不是我们的锁，跳过
           }
 
           ASSERT(end_xid_field.get_int(record) == -trx_id_, 
@@ -432,6 +456,23 @@ RC MvccTrx::rollback()
         rc = table->visit_record(rid, record_updater);
         ASSERT(rc == RC::SUCCESS, "failed to get record while committing. rid=%s, rc=%s",
                rid.to_string().c_str(), strrc(rc));
+      } break;
+
+      case Operation::Type::UPDATE: {
+        // 回滚 UPDATE：
+        // 1. 获取新旧记录
+        const Record& old_record = operation.old_record();
+        const Record& new_record = operation.new_record();
+
+        // 2. 调用 "原地更新" 函数，但方向相反
+        //    (将 new_record 替换回 old_record)
+        //   
+        //    这个函数会处理：
+        //    a. 删除 new_record 的索引
+        //    b. 原地写回 old_record 的数据 (包括旧的 MVCC 头部)
+        //    c. 插入 old_record 的索引
+        rc = table->update_record_with_trx(new_record, old_record, this);
+        ASSERT(rc == RC::SUCCESS, "failed to restore old_record while rollback UPDATE");
       } break;
 
       default: {

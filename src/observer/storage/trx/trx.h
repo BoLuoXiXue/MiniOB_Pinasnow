@@ -57,15 +57,40 @@ public:
   };
 
 public:
+  // 原构造函数，兼容 MvccTrxLogReplayer
   Operation(Type type, Table *table, const RID &rid)
       : type_(type), table_(table), page_num_(rid.page_num), slot_num_(rid.slot_num)
   {}
+
+  // 构造函数 (INSERT / DELETE): 存储一份记录的拷贝
+  Operation(Type type, Table *table, const Record &record)
+      : type_(type), table_(table), page_num_(record.rid().page_num), slot_num_(record.rid().slot_num)
+  {
+    // 克隆，因为原始 record 栈变量很快会释放
+    if (type == Type::INSERT) {
+      new_record_ = record;
+    } else {
+      old_record_ = record;
+    }
+  }
+
+  // 构造函数 (UPDATE): 存储新旧记录的拷贝
+  Operation(Type type, Table *table, const Record &old_record, const Record &new_record)
+      : type_(type), table_(table), page_num_(old_record.rid().page_num), slot_num_(old_record.rid().slot_num)
+  {
+    old_record_ = old_record;
+    new_record_ = new_record;
+  }
 
   Type    type() const { return type_; }
   int32_t table_id() const { return table_->table_id(); }
   Table  *table() const { return table_; }
   PageNum page_num() const { return page_num_; }
   SlotNum slot_num() const { return slot_num_; }
+
+  // Getters 用于 rollback
+  const Record& old_record() const { return old_record_; }
+  const Record& new_record() const { return new_record_; }
 
 private:
   ///< 操作的哪张表。这里直接使用表其实并不准确，因为表中的索引也可能有日志
@@ -74,6 +99,10 @@ private:
   Table  *table_ = nullptr;
   PageNum page_num_;  // TODO use RID instead of page num and slot num
   SlotNum slot_num_;
+
+  // 用于存储回滚所需的数据
+  Record old_record_;
+  Record new_record_;
 };
 
 class OperationHasher
