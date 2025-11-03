@@ -40,19 +40,20 @@ RC UpdatePhysicalOperator::close()
 
 RC UpdatePhysicalOperator::open(Trx *trx)
 {
-    if (nullptr == trx) {
-        return RC::INVALID_ARGUMENT;
+    // 没有子算子，意味着条件恒假，直接返回成功
+    if(children_.empty() || children_.front() == nullptr) {
+        return RC::SUCCESS;
     }
+
+    // if (nullptr == trx) {
+    //     return RC::INVALID_ARGUMENT;
+    // }
     trx_ = trx;
     updated_rows_ = 0;
     
     // ------------------ 升级为三阶段执行模型 ------------------
     
     // 阶段一：物化 (Materialization) - 保持不变
-    if (children_.empty() || children_.front() == nullptr) {
-        LOG_WARN("Update operator has no child");
-        return RC::INTERNAL;
-    }
 
     RC rc = children_.front()->open(trx);
     if (rc != RC::SUCCESS) {
@@ -101,7 +102,12 @@ RC UpdatePhysicalOperator::open(Trx *trx)
                 
                 // 构建新记录
                 for (const auto& field_info : update_fields_) {
-                    new_record.set_field(field_info.field->offset(), field_info.field->len(), field_info.value.data(), field_info.value.length());
+                    // 修改 set_field 方法以支持 NULL 值
+                    new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
+                    if (RC::SUCCESS != rc) {
+                      LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
+                      return rc;
+                    }
                 }
 
                 // 检查新记录是否会与数据库中已存在的、且不是我们正在更新的其他记录冲突

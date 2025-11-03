@@ -25,7 +25,7 @@ RC ComparisonSimplificationRule::rewrite(unique_ptr<Expression> &expr, bool &cha
     Value value;
 
     ComparisonExpr *cmp_expr = static_cast<ComparisonExpr *>(expr.get());
-
+    // 只对可以直接计算出结果的比较表达式进行简化
     RC sub_rc = cmp_expr->try_get_value(value);
     if (sub_rc == RC::SUCCESS) {
       unique_ptr<Expression> new_expr(new ValueExpr(value));

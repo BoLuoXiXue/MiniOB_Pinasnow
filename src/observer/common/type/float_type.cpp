@@ -19,6 +19,10 @@ See the Mulan PSL v2 for more details. */
 
 int FloatType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  if(right.is_null()) {
+    return 1;
+  }
   ASSERT(left.attr_type() == AttrType::FLOATS, "left type is not float");
   ASSERT(right.attr_type() == AttrType::INTS || right.attr_type() == AttrType::FLOATS, "right type is not numeric");
   float left_val  = left.get_float();
@@ -32,6 +36,30 @@ int FloatType::compare(const Column &left, const Column &right, int left_idx, in
   ASSERT(right.attr_type() == AttrType::FLOATS, "right type is not float");
   return common::compare_float((void *)&((float*)left.data())[left_idx],
       (void *)&((float*)right.data())[right_idx]);
+}
+
+RC FloatType::cast_to(const Value &val, AttrType type, Value &result) const
+{
+  switch (type) {
+    case AttrType::NULLS:{
+      result.set_null();
+      break;
+    }
+    default: return RC::UNIMPLEMENTED;
+  }
+  return RC::SUCCESS;
+}
+
+int FloatType::cast_cost(AttrType type)
+{
+  // 不考虑 FLOATS 到 INTS 的转换，只能是 INTS 转 FLOATS
+  if (type == AttrType::FLOATS) {
+    return 0;
+  }
+  else if (type == AttrType::NULLS) {
+    return 1;
+  }
+  return INT32_MAX;
 }
 
 RC FloatType::add(const Value &left, const Value &right, Value &result) const
@@ -52,10 +80,13 @@ RC FloatType::multiply(const Value &left, const Value &right, Value &result) con
 
 RC FloatType::divide(const Value &left, const Value &right, Value &result) const
 {
+  // 除0检查，使用 EPSILON（1e-6）来模拟除数接近零的情况
   if (right.get_float() > -EPSILON && right.get_float() < EPSILON) {
     // NOTE:
-    // 设置为浮点数最大值是不正确的。通常的做法是设置为NULL，但是当前的miniob没有NULL概念，所以这里设置为浮点数最大值。
-    result.set_float(numeric_limits<float>::max());
+    // 设置为浮点数最大值是不正确的。通常的做法是设置为NULL。
+    // result.set_float(numeric_limits<float>::max());
+    LOG_WARN("division by zero, set result to null");
+    result.set_null();
   } else {
     result.set_float(left.get_float() / right.get_float());
   }
@@ -91,4 +122,11 @@ RC FloatType::to_string(const Value &val, string &result) const
   ss << common::double_to_str(val.value_.float_value_);
   result = ss.str();
   return RC::SUCCESS;
+}
+
+void FloatType::get_min_value(Value &val) const
+{
+  // 使用 -infinity 作为 NULL 的最小值表示
+  // -infinity 保证小于任何正常的浮点数
+  val.set_float(-std::numeric_limits<float>::infinity());
 }

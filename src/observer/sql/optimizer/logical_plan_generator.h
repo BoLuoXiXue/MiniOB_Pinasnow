@@ -28,6 +28,7 @@ class UpdateStmt;
 class UnionStmt;
 class ExplainStmt;
 class LogicalOperator;
+class ConjunctionExpr; // 用于创建过滤条件表达式
 
 class LogicalPlanGenerator
 {
@@ -50,4 +51,11 @@ private:
   RC create_group_by_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator);
 
   int implicit_cast_cost(AttrType from, AttrType to);
+  // 创建过滤条件表达式，统一 where 和 having 的处理
+  RC create_conjunction_expr(
+      FilterStmt *filter_stmt, unique_ptr<ConjunctionExpr> &conjunction_expr);
+  // 新增：创建 ORDER BY 逻辑算子
+  RC create_order_by_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator);
+  // 为 FilterStmt 中的所有子查询创建逻辑算子
+  RC create_subquery_operators_for_filter(FilterStmt *filter_stmt);
 };

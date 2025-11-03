@@ -46,9 +46,8 @@ RC HeapTableEngine::insert_record(Record &record)
     LOG_ERROR("Insert record failed. table name=%s, rc=%s", table_meta_->name(), strrc(rc));
     return rc;
   }
-
+  
   rc = insert_entry_of_indexes(record.data(), record.rid());
-  // 唯一索引？？？
   if (rc != RC::SUCCESS) {  // 可能出现了键值重复
     RC rc2 = delete_entry_of_indexes(record.data(), record.rid(), false /*error_on_not_exists*/);
     if (rc2 != RC::SUCCESS) {
@@ -108,6 +107,7 @@ RC HeapTableEngine::delete_record(const Record &record)
 
 RC HeapTableEngine::get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode)
 {
+  // 注意，传入的 condition_filter 为 nullptr，当前的条件过滤在物理算子层通过表达式计算完成，并非在存储层完成
   scanner = new HeapRecordScanner(table_, *data_buffer_pool_, trx, db_->log_handler(), mode, nullptr);
   RC rc = scanner->open_scan();
   if (rc != RC::SUCCESS) {

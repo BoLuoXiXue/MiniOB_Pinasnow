@@ -52,7 +52,23 @@ enum CompOp
   LESS_THAN,    ///< "<"
   GREAT_EQUAL,  ///< ">="
   GREAT_THAN,   ///< ">"
+  IS_NULL,     ///< "IS NULL"
+  IS_NOT_NULL, ///< "IS NOT NULL"
+  IN_OP,      ///< "IN"
+  NOT_IN_OP,  ///< "NOT IN"
+  EXISTS_OP,   ///< "EXISTS"，为了避免和关键字冲突，增加 op 后缀
+  NOT_EXISTS_OP, ///< "NOT EXISTS"
   NO_OP
+};
+
+/**
+ * @brief 条件连接类型
+ */
+enum class ConditionConjunction
+{
+  AND,  ///< AND 连接
+  OR,   ///< OR 连接
+  NULLCONJ, ///< 没有连接词的条件，表示解析时的第一个条件，或者单独的一个条件
 };
 
 /**
@@ -65,15 +81,59 @@ enum CompOp
  */
 struct ConditionSqlNode
 {
-  int left_is_attr;              ///< TRUE if left-hand side is an attribute
-                                 ///< 1时，操作符左边是属性名，0时，是属性值
-  Value          left_value;     ///< left-hand side value if left_is_attr = FALSE
-  RelAttrSqlNode left_attr;      ///< left-hand side attribute
-  CompOp         comp;           ///< comparison operator
-  int            right_is_attr;  ///< TRUE if right-hand side is an attribute
-                                 ///< 1时，操作符右边是属性名，0时，是属性值
-  RelAttrSqlNode right_attr;     ///< right-hand side attribute if right_is_attr = TRUE 右边的属性
-  Value          right_value;    ///< right-hand side value if right_is_attr = FALSE
+  // 删除所有原有字段，改为使用Expression表示条件的左右两边
+  unique_ptr<Expression> left_expr;   ///< 左边的表达式
+  unique_ptr<Expression> right_expr;  ///< 右边的表达式
+  CompOp                comp;        ///< 比较操作符
+  ConditionConjunction   conjunction;  ///< 新增：与下一个条件的连接类型（AND/OR）
+
+  // int left_is_attr;              ///< TRUE if left-hand side is an attribute
+  //                                ///< 1时，操作符左边是属性名，0时，是属性值
+  // Value          left_value;     ///< left-hand side value if left_is_attr = FALSE
+  // RelAttrSqlNode left_attr;      ///< left-hand side attribute
+  // CompOp         comp;           ///< comparison operator
+  // int            right_is_attr;  ///< TRUE if right-hand side is an attribute
+  //                                ///< 1时，操作符右边是属性名，0时，是属性值
+  // RelAttrSqlNode right_attr;     ///< right-hand side attribute if right_is_attr = TRUE 右边的属性
+  // Value          right_value;    ///< right-hand side value if right_is_attr = FALSE
+};
+
+// 新结构体，表示带别名的表，用于解析 from 子句中的表和别名，替换原 select 中 relations 类型
+struct RelationWithAlias {
+  string relation_name;
+  string alias_name;
+};
+
+/**
+ * @brief JOIN 类型枚举
+ */
+enum class JoinType
+{
+  INNER_JOIN,  // 内连接
+  // 后续可以扩展 LEFT_JOIN, RIGHT_JOIN 等
+};
+
+/**
+ * @brief 表示一个 JOIN 节点
+ * @details 包含 JOIN 的表、类型和 ON 条件
+ */
+struct JoinNode
+{
+  JoinType                 join_type = JoinType::INNER_JOIN;   ///< JOIN 类
+  RelationWithAlias        relation;    ///< 要连接的表及其别名
+  vector<ConditionSqlNode> conditions;  ///< ON 条件列表（支持多个条件用 AND 或 OR 连接）
+  JoinNode() = default;
+};
+
+/**
+ * @brief 表示一个 ORDER BY 节点
+ */
+struct OrderByNode
+{
+  unique_ptr<Expression> expr;    ///< 排序表达式
+  bool                   is_asc;  ///< 是否升序，true 为升序，false 为降序
+
+  OrderByNode() = default;
 };
 
 /**
@@ -90,9 +150,11 @@ struct ConditionSqlNode
 struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
-  vector<string>                 relations;    ///< 查询的表
+  vector<RelationWithAlias>                 relations;    ///< 查询的表
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
+  vector<ConditionSqlNode>                  having_conditions;  ///< HAVING 子句条件
+  vector<OrderByNode>                       order_by;           ///< ORDER BY 子句
 };
 
 /**
@@ -159,6 +221,7 @@ struct AttrInfoSqlNode
   AttrType type;    ///< Type of attribute
   string   name;    ///< Attribute name
   size_t   length;  ///< Length of attribute
+  bool     nullable = false;///< 是否可以为空
 };
 
 /**

@@ -27,7 +27,7 @@ See the Mulan PSL v2 for more details. */
 class HashGroupByPhysicalOperator : public GroupByPhysicalOperator
 {
 public:
-  HashGroupByPhysicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions);
+  HashGroupByPhysicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions, unique_ptr<Expression> &&having_expression);
 
   virtual ~HashGroupByPhysicalOperator() = default;
 
@@ -44,9 +44,11 @@ private:
   using AggregatorList = GroupByPhysicalOperator::AggregatorList;
   using GroupValueType = GroupByPhysicalOperator::GroupValueType;
   /// 聚合出来的一组数据
+  // 第一个 ValueListTuple 是 group by 字段值列表
   using GroupType = tuple<ValueListTuple, GroupValueType>;
 
 private:
+// 根据当前 tuple 的 GROUP BY 字段值，查找对应的 group
   RC find_group(const Tuple &child_tuple, GroupType *&found_group);
 
 private:

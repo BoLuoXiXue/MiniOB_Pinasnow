@@ -19,7 +19,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/value.h"
 #include "common/sys/rc.h"
 
-// 表示由表达式计算结果组成的元组，和 ProjectTuple 不同的只在与 tuple 指针是否可以为空。因此 ExpressionTuple 更通用一些。
+// 表示由表达式计算结果组成的元组，和 ProjectTuple 不同的只在于 tuple 指针是否可以为空。因此 ExpressionTuple 更通用一些，在 ProjectPhysicalOperator 中使用的就是该类。
 template <typename ExprPointerType>
 class ExpressionTuple : public Tuple
 {
@@ -38,6 +38,7 @@ public:
     }
 
     const ExprPointerType &expression = expressions_[index];
+    // 最终调用相应的表达式的 get_value 方法获取值，而 field_expr 这种表达式的 get_value 是使用 tuple 的 find_cell 方法获取值的，需要 tuple 中含有 cellspec 信息
     return get_value(expression, cell);
   }
 

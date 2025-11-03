@@ -27,6 +27,7 @@ struct ConDesc
   Value value;        // 如果是值类型，这里记录值的数据
 };
 
+// 记录过滤器，用于在存储层判断一条记录是否满足某个条件，由于当前的条件过滤在物理算子层通过表达式计算完成，并非在存储层完成，所以这些类暂时没有作用
 class ConditionFilter
 {
 public:

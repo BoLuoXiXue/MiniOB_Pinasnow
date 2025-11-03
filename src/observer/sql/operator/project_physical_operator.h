@@ -45,9 +45,15 @@ public:
 
   Tuple *current_tuple() override;
 
+  // select 的最顶层算子是 ProjectPhysicalOperator，需要将 tuple schema 返回给 SqlResult，这里修改该函数以支持别名
   RC tuple_schema(TupleSchema &schema) const override;
+
+  void set_ever_had_child(bool had_child) { ever_had_child_ = had_child; }
+  bool ever_had_child() const { return ever_had_child_; }
 
 private:
   vector<unique_ptr<Expression>>          expressions_;
   ExpressionTuple<unique_ptr<Expression>> tuple_;
+  bool nexted = false; // 记录 next 函数是否被调用过
+  bool ever_had_child_ = false;  // 记录是否曾经有子算子，若有则是正常的投影算子，若没有则是无表 select 场景
 };

@@ -43,6 +43,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/group_by_physical_operator.h"
 #include "sql/operator/hash_group_by_physical_operator.h"
 #include "sql/operator/scalar_group_by_physical_operator.h"
+#include "sql/operator/order_by_logical_operator.h"
+#include "sql/operator/order_by_physical_operator.h"
 #include "sql/operator/table_scan_vec_physical_operator.h"
 #include "sql/operator/union_logical_operator.h"
 #include "sql/operator/union_physical_operator.h"
@@ -93,6 +95,11 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
 
     case LogicalOperatorType::GROUP_BY: {
       return create_plan(static_cast<GroupByLogicalOperator &>(logical_operator), oper, session);
+    } break;
+
+      // 新增：ORDER BY case
+    case LogicalOperatorType::ORDER_BY: {
+      return create_plan(static_cast<OrderByLogicalOperator &>(logical_operator), oper, session);
     } break;
 
     case LogicalOperatorType::UNION: {
@@ -151,7 +158,7 @@ RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, u
 
       unique_ptr<Expression> &left_expr  = comparison_expr->left();
       unique_ptr<Expression> &right_expr = comparison_expr->right();
-      // 使用索引的条件：左右比较的一边最少是一个值
+      // 使用索引的条件：左右一边是值，一边是字段
       if (left_expr->type() != ExprType::VALUE && right_expr->type() != ExprType::VALUE) {
         continue;
       }
@@ -185,6 +192,7 @@ RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, u
     ASSERT(value_expr != nullptr, "got an index but value expr is null ?");
 
     const Value               &value           = value_expr->get_value();
+    // 索引扫描器的左右 value 目前是同一个，通过条件优化，左右值里面包含 NULL 的条件不会到这里，也就是说这里的 value 不可能是 NULL
     IndexScanPhysicalOperator *index_scan_oper = new IndexScanPhysicalOperator(table,
         index,
         table_get_oper.read_write_mode(),
@@ -208,6 +216,7 @@ RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, u
 
 RC PhysicalPlanGenerator::create_plan(PredicateLogicalOperator &pred_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
 {
+  // 两个操作：为子算子创建物理算子 + 创建谓词物理算子（将表达式移入）
   vector<unique_ptr<LogicalOperator>> &children_opers = pred_oper.children();
   ASSERT(children_opers.size() == 1, "predicate logical operator's sub oper number should be 1");
 
@@ -222,6 +231,34 @@ RC PhysicalPlanGenerator::create_plan(PredicateLogicalOperator &pred_oper, uniqu
 
   vector<unique_ptr<Expression>> &expressions = pred_oper.expressions();
   ASSERT(expressions.size() == 1, "predicate logical operator's children should be 1");
+
+  Expression *predicate_expr = expressions.front().get();
+
+  // 检查谓词表达式的类型，并为其中的子查询创建物理算子
+  if (predicate_expr->type() == ExprType::CONJUNCTION) {
+    // 联结表达式：遍历所有子表达式
+    ConjunctionExpr *conj_expr = static_cast<ConjunctionExpr *>(predicate_expr);
+
+    for (auto &child_expr : conj_expr->children()) {
+      if (child_expr->type() == ExprType::COMPARISON) {
+        ComparisonExpr *comp_expr = static_cast<ComparisonExpr *>(child_expr.get());
+
+        // 处理左表达式
+        rc = create_subquery_physical_operator(comp_expr->left().get(), session);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to create physical operator for left subquery in conjunction. rc=%s", strrc(rc));
+          return rc;
+        }
+
+        // 处理右表达式
+        rc = create_subquery_physical_operator(comp_expr->right().get(), session);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to create physical operator for right subquery in conjunction. rc=%s", strrc(rc));
+          return rc;
+        }
+      }
+    }
+  }
 
   unique_ptr<Expression> expression = std::move(expressions.front());
   oper = unique_ptr<PhysicalOperator>(new PredicatePhysicalOperator(std::move(expression)));
@@ -250,6 +287,8 @@ RC PhysicalPlanGenerator::create_plan(ProjectLogicalOperator &project_oper, uniq
   if (child_phy_oper) {
     project_operator->add_child(std::move(child_phy_oper));
   }
+  // 因为子算子可能被优化掉，所以不能通过这里有没有添加子算子来判断投影逻辑算子是否有子算子，而是通过逻辑算子的 ever_had_child 信息。
+  static_cast<ProjectPhysicalOperator*>(project_operator.get())->set_ever_had_child(project_oper.ever_had_child());
 
   oper = std::move(project_operator);
 
@@ -296,27 +335,27 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique
 {
   RC rc = RC::SUCCESS;
 
-  // 1. 递归地为其子算子创建物理计划
+  // 递归地为其子算子创建物理计划
   vector<unique_ptr<LogicalOperator>> &child_opers = update_oper.children();
+  unique_ptr<PhysicalOperator>         child_physical_oper;
   if (child_opers.size() != 1) {
-    LOG_WARN("Update operator should have exactly one child");
-    return RC::INTERNAL;
+    // 任何谓词算子都有可能被优化，此时子算子数量不为1
+    LOG_WARN("Update operator should have exactly one child, if optimized, check the optimizer. child size=%d", child_opers.size());
   }
-  
-  unique_ptr<PhysicalOperator> child_physical_oper;
-  rc = create(*child_opers.front(), child_physical_oper, session);
-  if (RC::SUCCESS != rc) {
-    LOG_WARN("failed to create child physical operator for update operator", "rc", strrc(rc));
-    return rc;
+  else{
+    rc = create(*child_opers.front(), child_physical_oper, session);
+    if (RC::SUCCESS != rc) {
+      LOG_WARN("failed to create child physical operator for update operator", "rc", strrc(rc));
+      return rc;
+    }
+  }
+  // 创建 UpdatePhysicalOperator，使用新的多字段构造函数
+  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(update_oper.table(), update_oper.update_fields());
+  // 将子物理计划设置为其子节点
+  if(child_physical_oper) {
+    update_phy_oper->add_child(std::move(child_physical_oper));
   }
 
-  // 2. 创建 UpdatePhysicalOperator，使用新的多字段构造函数
-  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(
-      update_oper.table(), update_oper.update_fields());
-
-  // 3. 将子物理计划设置为其子节点
-  update_phy_oper->add_child(std::move(child_physical_oper));
-  
   oper = std::move(update_phy_oper);
   return rc;
 }
@@ -368,6 +407,13 @@ RC PhysicalPlanGenerator::create_plan(JoinLogicalOperator &join_oper, unique_ptr
       join_physical_oper->add_child(std::move(child_physical_oper));
     }
 
+    // 将连接条件传递给物理算子
+    vector<unique_ptr<Expression>> &join_predicates = join_oper.get_join_predicates();
+    if (!join_predicates.empty()) {
+      auto *nested_loop_join = static_cast<NestedLoopJoinPhysicalOperator*>(join_physical_oper.get());
+      nested_loop_join->set_predicates(std::move(join_predicates));
+    }
+
     oper = std::move(join_physical_oper);
   }
   return rc;
@@ -394,11 +440,12 @@ RC PhysicalPlanGenerator::create_plan(GroupByLogicalOperator &logical_oper, uniq
 
   vector<unique_ptr<Expression>> &group_by_expressions = logical_oper.group_by_expressions();
   unique_ptr<GroupByPhysicalOperator> group_by_oper;
+  // 根据是否有 GROUP BY 字段选择物理算子类型，将聚合表达式和分组表达式移入直接生成物理算子
   if (group_by_expressions.empty()) {
-    group_by_oper = make_unique<ScalarGroupByPhysicalOperator>(std::move(logical_oper.aggregate_expressions()));
+    group_by_oper = make_unique<ScalarGroupByPhysicalOperator>(std::move(logical_oper.aggregate_expressions()), std::move(logical_oper.having_expression()));
   } else {
     group_by_oper = make_unique<HashGroupByPhysicalOperator>(std::move(logical_oper.group_by_expressions()),
-        std::move(logical_oper.aggregate_expressions()));
+        std::move(logical_oper.aggregate_expressions()), std::move(logical_oper.having_expression()));
   }
 
   ASSERT(logical_oper.children().size() == 1, "group by operator should have 1 child");
@@ -415,6 +462,36 @@ RC PhysicalPlanGenerator::create_plan(GroupByLogicalOperator &logical_oper, uniq
 
   oper = std::move(group_by_oper);
   return rc;
+}
+
+// 新增：创建 ORDER BY 物理算子的函数
+RC PhysicalPlanGenerator::create_plan(
+    OrderByLogicalOperator &logical_oper, unique_ptr<PhysicalOperator> &oper, Session *session)
+{
+  RC rc = RC::SUCCESS;
+
+  // 1. 递归地为子算子创建物理计划
+  vector<unique_ptr<LogicalOperator>> &child_opers = logical_oper.children();
+  if (child_opers.size() != 1) {
+    LOG_WARN("order by operator should have exactly one child");
+    return RC::INTERNAL;
+  }
+
+  unique_ptr<PhysicalOperator> child_physical_oper;
+  rc = create(*child_opers.front(), child_physical_oper, session);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to create child physical operator for order by operator. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 2. 创建 ORDER BY 物理算子
+  auto order_by_phy_oper = make_unique<OrderByPhysicalOperator>(std::move(logical_oper.order_by_nodes()));
+
+  // 3. 将子物理算子设置为其子节点
+  order_by_phy_oper->add_child(std::move(child_physical_oper));
+
+  oper = std::move(order_by_phy_oper);
+  return RC::SUCCESS;
 }
 
 RC PhysicalPlanGenerator::create_vec_plan(TableGetLogicalOperator &table_get_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
@@ -516,9 +593,47 @@ RC PhysicalPlanGenerator::create_vec_plan(ExplainLogicalOperator &explain_oper, 
   return rc;
 }
 
-RC PhysicalPlanGenerator::create_plan(UnionLogicalOperator &union_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
+
+// 检查表达式是否为 SubQueryExpr，如果是则递归为其创建物理算子树
+RC PhysicalPlanGenerator::create_subquery_physical_operator(Expression *expr, Session *session)
 {
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
   RC rc = RC::SUCCESS;
+
+  // 如果当前表达式是子查询，为其创建物理算子
+  if (expr->type() == ExprType::SUBQUERY) {
+    SubQueryExpr    *subquery_expr = static_cast<SubQueryExpr *>(expr);
+    LogicalOperator *logical_oper  = subquery_expr->logical_operator();
+
+    if (nullptr == logical_oper) {
+      LOG_WARN("subquery expression has no logical operator");
+      return RC::INTERNAL;
+    }
+
+    // 为子查询的逻辑算子创建物理算子
+    unique_ptr<PhysicalOperator> subquery_physical_oper;
+    rc = create(*logical_oper, subquery_physical_oper, session);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create physical operator for subquery. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // 设置子查询的物理算子
+    subquery_expr->set_physical_operator(std::move(subquery_physical_oper));
+
+    LOG_INFO("successfully created physical operator for subquery");
+  }
+
+  return RC::SUCCESS;
+}
+
+RC PhysicalPlanGenerator::create_plan(
+    UnionLogicalOperator &union_oper, unique_ptr<PhysicalOperator> &oper, Session *session)
+{
+  RC    rc       = RC::SUCCESS;
   auto &children = union_oper.children();
   if (children.size() != 2) {
     LOG_WARN("UnionLogicalOperator should have two children");

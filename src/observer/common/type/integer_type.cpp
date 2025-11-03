@@ -14,9 +14,14 @@ See the Mulan PSL v2 for more details. */
 #include "common/type/integer_type.h"
 #include "common/value.h"
 #include "storage/common/column.h"
+#include <limits>
 
 int IntegerType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  if(right.is_null()) {
+    return 1;
+  }
   ASSERT(left.attr_type() == AttrType::INTS, "left type is not integer");
   ASSERT(right.attr_type() == AttrType::INTS || right.attr_type() == AttrType::FLOATS, "right type is not numeric");
   if (right.attr_type() == AttrType::INTS) {
@@ -45,10 +50,27 @@ RC IntegerType::cast_to(const Value &val, AttrType type, Value &result) const
     result.set_float(float_value);
     return RC::SUCCESS;
   }
+  case AttrType::NULLS: {
+    result.set_null();
+    return RC::SUCCESS;
+  }
   default:
     LOG_WARN("unsupported type %d", type);
     return RC::SCHEMA_FIELD_TYPE_MISMATCH;
   }
+}
+
+int IntegerType::cast_cost(const AttrType type)
+{
+  if (type == AttrType::INTS) {
+    return 0;
+  } else if (type == AttrType::FLOATS) {
+    return 1;
+  }
+  else if (type == AttrType::NULLS) {
+    return 1;
+  }
+  return INT32_MAX;
 }
 
 RC IntegerType::add(const Value &left, const Value &right, Value &result) const
@@ -97,4 +119,11 @@ RC IntegerType::to_string(const Value &val, string &result) const
   ss << val.value_.int_value_;
   result = ss.str();
   return RC::SUCCESS;
+}
+
+void IntegerType::get_min_value(Value &val) const
+{
+  // 使用 INT_MIN 作为 NULL 的最小值表示
+  // INT_MIN = -2147483648
+  val.set_int(std::numeric_limits<int>::min());
 }

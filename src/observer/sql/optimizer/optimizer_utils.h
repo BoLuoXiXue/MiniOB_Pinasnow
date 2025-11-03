@@ -14,6 +14,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/memory.h"
 #include "sql/operator/physical_operator.h"
 
+// cascade 或者 explain 中使用，用于打印物理执行计划树
 class OptimizerUtils
 {
 public:

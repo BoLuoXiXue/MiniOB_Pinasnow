@@ -29,6 +29,7 @@ public:
 
   LogicalOperatorType type() const override { return LogicalOperatorType::JOIN; }
   void                add_predicate_op(LogicalOperator *predicate_op) { predicate_op_ = predicate_op; }
+  // 从谓词算子中获取连接条件表达式
   auto                predicates() -> Expression *
   {
     if (predicate_op_ != nullptr && predicate_op_->expressions().size() == 1) {
@@ -45,6 +46,7 @@ public:
 
   auto add_join_predicate(unique_ptr<Expression> &&predicate) { join_predicates_.push_back(std::move(predicate)); }
 
+  // 根据子节点的逻辑属性，估算 join 后的结果集大小（cardinality）
   unique_ptr<LogicalProperty> find_log_prop(const vector<LogicalProperty *> &log_props) override
   {
     if (log_props.size() != 2) {
@@ -70,6 +72,8 @@ public:
   }
 
 private:
+  // 指向连接条件对应的谓词算子，join 的过滤条件存储在该谓词算子中
   LogicalOperator                    *predicate_op_ = nullptr;
+  // 连接条件表达式列表
   std::vector<unique_ptr<Expression>> join_predicates_;
 };

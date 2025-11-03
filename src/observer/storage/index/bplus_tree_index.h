@@ -56,6 +56,9 @@ public:
   // 从 private 改为 public，以便 UpdatePhysicalOperator 可以调用它来构建用于内部检查的键
   void build_key_buffer(const char *record, std::vector<char> &buffer) const;
 
+  // 通过空值位图检查记录中索引字段是否包含 NULL，如果包含则返回 true
+  bool contains_null_in_key(const char *record) const;
+
 private:
   bool expand_scan_key(const char *key,
       int key_len,

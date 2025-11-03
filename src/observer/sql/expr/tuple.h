@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/parser/parse.h"
 #include "common/value.h"
 #include "storage/record/record.h"
+#include "common/lang/bitmap.h"
 
 class Table;
 
@@ -168,7 +169,7 @@ public:
 };
 
 /**
- * @brief 一行数据的元组，把存储层的Record封装成Tuple，是数据从存储层进入执行引擎的桥梁
+ * @brief 一行数据的元组，把存储层的Record封装成Tuple，是数据从存储层进入执行引擎的桥梁，在 TableScanOperator 和 IndexScanOperator 中使用
  * @ingroup Tuple
  * @details 直接就是获取表中的一条记录
  */
@@ -184,6 +185,7 @@ public:
     speces_.clear();
   }
 
+  // 在 TableScanOperator 或 IndexScanOperator 中设置 Record
   void set_record(Record *record) { this->record_ = record; }
 
   void set_schema(const Table *table, const vector<FieldMeta> *fields)
@@ -197,6 +199,7 @@ public:
     }
     this->speces_.clear();
     this->speces_.reserve(fields->size());
+    // 值得注意的是，fields 向量包含了所有字段，包括系统字段和用户字段，那么 speces_ 也会包含所有字段
     for (const FieldMeta &field : *fields) {
       speces_.push_back(new FieldExpr(table, &field));
     }
@@ -211,8 +214,24 @@ public:
       return RC::INVALID_ARGUMENT;
     }
 
+    // 获取字段的元数据，根据元数据从record中取出对应的数据
     FieldExpr       *field_expr = speces_[index];
     const FieldMeta *field_meta = field_expr->field().meta();
+
+    // 由于空值位图默认0值，所以这个判断可以省略，就算字段不允许为空，也不会影响结果
+    if(field_meta->nullable()) {
+      // 检查空值位图
+      common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), table_->table_meta().field_num());
+      // 注意应该使用 field_id 而不是 index，因为空值位图是针对表的所有用户字段设计的，而不是针对当前tuple的字段设计的
+      if (null_bitmap.get_bit(field_meta->field_id())) {
+        // 该字段为 NULL
+        cell.set_null();
+        // 不需要 set_type ，value 就是 NULL 类型
+        // cell.set_type(field_meta->type());
+        return RC::SUCCESS;
+      }
+    }
+
     cell.reset();
     const char *field_data = this->record_->data() + field_meta->offset();
 
@@ -314,6 +333,7 @@ private:
   Record             *record_      = nullptr;
   const Table        *table_       = nullptr;
   LobFileHandler     *lob_handler_ = nullptr;
+  // 字段元数据以表达式的形式存储，方便后续扩展
   vector<FieldExpr *> speces_;
 };
 
@@ -377,7 +397,7 @@ private:
 };
 
 /**
- * @brief 一些常量值组成的Tuple，主要用于查询中的常量表达式
+ * @brief 一些常量值组成的Tuple，主要用于查询中的常量表达式，以及聚合函数的结果存储
  * @ingroup Tuple
  * TODO 使用单独文件
  */
@@ -426,6 +446,7 @@ public:
     return RC::NOTFOUND;
   }
 
+  // 从一个Tuple拷贝数据到ValueListTuple中
   static RC make(const Tuple &tuple, ValueListTuple &value_list)
   {
     const int cell_num = tuple.cell_num();

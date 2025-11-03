@@ -74,6 +74,7 @@ QUOTE            [\'\"]
 
 /* yylval 就可以认为是 yacc 中 %union 定义的结构体(union 结构) */
 /* 注意使用双引号括起来的是C++字符串字面量，而使用 Flex 正则表达式规则不需要使用双引号，所以在匹配由单引号或者双引号括起来的字符串时，使用转义字符进行处理，表示匹配一个单引号或双引号，将其作为正则表达式的一部分进行处理 */ 
+/* Token 定义中，ID 放在所有关键字最后，优先级最低，确保关键字优先匹配 */
 /* 由于 yytext 是 Flex 内部存放匹配到的文本的临时缓冲区，内容会不断改变，所以使用 strdup() 对其进行复制再返回指针给 yylval->cstring，而不是直接将 yytext 传递给 cstring */
 %%
 
@@ -103,6 +104,7 @@ CALC                                    RETURN_TOKEN(CALC);
 FROM                                    RETURN_TOKEN(FROM);
 WHERE                                   RETURN_TOKEN(WHERE);
 AND                                     RETURN_TOKEN(AND);
+OR                                      RETURN_TOKEN(OR);
 INSERT                                  RETURN_TOKEN(INSERT);
 INTO                                    RETURN_TOKEN(INTO);
 VALUES                                  RETURN_TOKEN(VALUES);
@@ -133,6 +135,20 @@ ANALYZE                                 RETURN_TOKEN(ANALYZE);
 FIELDS                                  RETURN_TOKEN(FIELDS);
 TERMINATED                              RETURN_TOKEN(TERMINATED);
 ENCLOSED                                RETURN_TOKEN(ENCLOSED);
+AS                                      RETURN_TOKEN(AS);
+INNER                                   RETURN_TOKEN(INNER);
+JOIN                                    RETURN_TOKEN(JOIN);
+LENGTH                                  RETURN_TOKEN(LENGTH);
+ROUND                                   RETURN_TOKEN(ROUND);
+DATE_FORMAT                             RETURN_TOKEN(DATE_FORMAT);
+NULL                                    RETURN_TOKEN(NULL_T);
+IS                                      RETURN_TOKEN(IS);
+NOT                                     RETURN_TOKEN(NOT);
+HAVING                                  RETURN_TOKEN(HAVING);
+ORDER                                   RETURN_TOKEN(ORDER);
+ASC                                     RETURN_TOKEN(ASC);
+EXISTS                                  RETURN_TOKEN(EXISTS);
+IN                                      RETURN_TOKEN(IN);
 {ID}                                    yylval->cstring=strdup(yytext); static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring); RETURN_TOKEN(ID);
 "("                                     RETURN_TOKEN(LBRACE);
 ")"                                     RETURN_TOKEN(RBRACE);

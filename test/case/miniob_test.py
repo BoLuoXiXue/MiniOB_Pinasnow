@@ -318,6 +318,7 @@ class MiniObClient:
     result = ''
     
     while True:
+      # 限制单条 SQL 执行时间为 10s，否则超时
       events = self.__poller.poll(self.__time_limit * 1000)
       if len(events) == 0:
         raise Exception('Poll timeout after %d second(s)' % self.__time_limit)

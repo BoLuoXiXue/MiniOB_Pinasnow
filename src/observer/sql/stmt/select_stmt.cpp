@@ -29,22 +29,35 @@ SelectStmt::~SelectStmt()
     delete filter_stmt_;
     filter_stmt_ = nullptr;
   }
+  // 删除 HAVING 子句的 FilterStmt
+  if (nullptr != having_filter_stmt_) {
+    delete having_filter_stmt_;
+    having_filter_stmt_ = nullptr;
+  }
 }
 
-RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
+RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderContext *outer_context)
 {
   if (nullptr == db) {
     LOG_WARN("invalid argument. db is null");
     return RC::INVALID_ARGUMENT;
   }
 
+  // 绑定上下文，用于在表达式绑定过程中存储和查找表信息，帮助将未绑定的字段名解析为具体的表字段。
   BinderContext binder_context;
+  if (outer_context != nullptr) {
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
+    for (Table *table : outer_context->query_tables()) {
+      binder_context.add_table(table);
+    }
+  }
 
   // collect tables in `from` statement
   vector<Table *>                tables;
-  unordered_map<string, Table *> table_map;
+  vector<pair<RelationWithAlias, Table *>> table_alias_vec;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
-    const char *table_name = select_sql.relations[i].c_str();
+    const char *table_name = select_sql.relations[i].relation_name.c_str();
     if (nullptr == table_name) {
       LOG_WARN("invalid argument. relation name is null. index=%d", i);
       return RC::INVALID_ARGUMENT;
@@ -57,12 +70,28 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
 
     binder_context.add_table(table);
+    
+    // 添加表别名到绑定上下文
+    const string &alias_name = select_sql.relations[i].alias_name;
+    if (!alias_name.empty()) {
+      // 在该函数中校验表的别名唯一性，确保没有重复的表别名
+      RC rc = binder_context.add_table_alias(table_name, alias_name);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to add table alias. rc=%s", strrc(rc));
+        return rc;
+      }
+    }
+    
     tables.push_back(table);
-    table_map.insert({table_name, table});
+    table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
   }
 
   // collect query fields in `select` statement
+  // 这里主要涉及到两个表达式：
+  // 1、（UnboundFieldExpr）->（FieldExpr），
+  // 2、（UnboundAggregateExpr）->（AggregateExpr）
   vector<unique_ptr<Expression>> bound_expressions;
+  binder_context.set_db(db);
   ExpressionBinder expression_binder(binder_context);
   
   for (unique_ptr<Expression> &expression : select_sql.expressions) {
@@ -73,6 +102,8 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  // 注意这里并没有对 group by 表达式进行检查，目前的实现 group 
+  // 对 group by 表达式进行绑定
   vector<unique_ptr<Expression>> group_by_expressions;
   for (unique_ptr<Expression> &expression : select_sql.group_by) {
     RC rc = expression_binder.bind_expression(expression, group_by_expressions);
@@ -82,20 +113,84 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
-  // 恢复使用 FilterStmt::create 的旧逻辑
+  // 创建 WHERE FilterStmt，这里没有做非空检查，若 conditions 为空，在 FilterStmt::create 中创建的 FilterStmt 不为空，但后续创建的 PredicateLogicalOperator 为空，会被跳过
   FilterStmt *filter_stmt = nullptr;
   // 注意：select 可能涉及多表，default_table 设为 tables 的第一个
   Table *default_table = tables.empty() ? nullptr : tables[0];
   RC rc = FilterStmt::create(db,
       default_table,
-      &table_map,
+      &table_alias_vec,
       select_sql.conditions.data(),
       static_cast<int>(select_sql.conditions.size()),
-      filter_stmt);
+      filter_stmt,
+      outer_context);
   if (rc != RC::SUCCESS) {
     LOG_WARN("cannot construct filter stmt for select");
     return rc;
   }
+
+  // 新增：处理 HAVING 子句
+  FilterStmt *having_filter_stmt = nullptr;
+  // 和 WHERE 的处理相同，这里也不做非空检查，Having 子句的检查在创建 group by 逻辑算子时处理
+  // if (!select_sql.having_conditions.empty()) {
+  rc = FilterStmt::create(db,
+      default_table,
+      &table_alias_vec,
+      select_sql.having_conditions.data(),
+      static_cast<int>(select_sql.having_conditions.size()),
+      having_filter_stmt,
+      outer_context,
+      true);  // is_having 设置为 true
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("cannot construct filter stmt for HAVING clause");
+    // 释放已创建的资源
+    if( filter_stmt != nullptr) {
+      delete filter_stmt;
+    }
+    return rc;
+  }
+
+    // 新增：绑定 ORDER BY 表达式
+  vector<OrderByNode> bound_order_by;
+  for (OrderByNode &order_by_node : select_sql.order_by) {
+    // 创建临时变量存储绑定后的表达式
+    vector<unique_ptr<Expression>> temp_bound_expressions;
+    
+    // 绑定 ORDER BY 中的表达式
+    RC rc = expression_binder.bind_expression(order_by_node.expr, temp_bound_expressions);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to bind order by expression. rc=%s", strrc(rc));
+      // 释放已创建的资源
+      if (filter_stmt != nullptr) {
+        delete filter_stmt;
+      }
+      if (having_filter_stmt != nullptr) {
+        delete having_filter_stmt;
+      }
+      return rc;
+    }
+
+    // 确保每个 ORDER BY Node 绑定后只有一个表达式 
+    if (temp_bound_expressions.size() != 1) {
+      LOG_WARN("order by expression should bind to exactly one expression, but got %d", 
+               temp_bound_expressions.size());
+      if (filter_stmt != nullptr) {
+        delete filter_stmt;
+      }
+      if (having_filter_stmt != nullptr) {
+        delete having_filter_stmt;
+      }
+      return RC::INVALID_ARGUMENT;
+    }
+
+    // 构造新的 OrderByNode
+    OrderByNode bound_node;
+    bound_node.expr   = std::move(temp_bound_expressions[0]);
+    bound_node.is_asc = order_by_node.is_asc;
+
+    bound_order_by.emplace_back(std::move(bound_node));
+  }
+
 
   // everything alright
   SelectStmt *select_stmt = new SelectStmt();
@@ -103,7 +198,9 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   select_stmt->tables_.swap(tables);
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
+  select_stmt->having_filter_stmt_ = having_filter_stmt; // 设置 HAVING 子句的 FilterStmt
   select_stmt->group_by_.swap(group_by_expressions);
+  select_stmt->order_by_.swap(bound_order_by);  // 新增：设置 ORDER BY
   stmt                      = select_stmt;
   return RC::SUCCESS;
 }

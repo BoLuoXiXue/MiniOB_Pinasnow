@@ -67,7 +67,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
 
   RC rc = RC::SUCCESS;
 
-  // 使用 table_name.table记录一个表的元数据
+  // 创建表的元数据文件，使用 table_name.table记录一个表的元数据
   // 判断表文件是否已经存在
   int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
   if (fd < 0) {
@@ -84,6 +84,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
   // 创建文件
   // 非 mvcc 事务模型，则 trx_fields 为空
   const vector<FieldMeta> *trx_fields = db->trx_kit().trx_fields();
+  // 初始化表的元数据
   if ((rc = table_meta_.init(table_id, name, trx_fields, attributes, primary_keys, storage_format, storage_engine)) != RC::SUCCESS) {
     LOG_ERROR("Failed to init table meta. name:%s, ret:%d", name, rc);
     return rc;  // delete table file
@@ -102,6 +103,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
 
   db_       = db;
 
+  // 创建数据文件，写入文件头
   string             data_file = table_data_file(base_dir, name);
   BufferPoolManager &bpm       = db->buffer_pool_manager();
   rc                           = bpm.create_file(data_file.c_str());
@@ -130,6 +132,7 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
     LOG_WARN("Unsupported storage engine type: %d", table_meta_.storage_engine());
     return rc;
   }
+  // open 函数打开数据文件（将数据文件与 DiskBufferPool 关联并加载文件头页）并创建和初始化 record handler，并打开所有索引文件并将索引对象加入到 indexes_ 中
   rc = engine_->open();
   if (rc != RC::SUCCESS) {
     LOG_WARN("Failed to open table %s due to engine open failed.", data_file.c_str());
@@ -240,7 +243,7 @@ const TableMeta &Table::table_meta() const { return table_meta_; }
 RC Table::make_record(int value_num, const Value *values, Record &record)
 {
   RC rc = RC::SUCCESS;
-  // 检查字段类型是否一致
+  // 检查值的数量是否与表的字段数量匹配
   if (value_num + table_meta_.sys_field_num() != table_meta_.field_num()) {
     LOG_WARN("Input values don't match the table's schema, table name:%s", table_meta_.name());
     return RC::SCHEMA_FIELD_MISSING;
@@ -252,12 +255,36 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
   char *record_data = (char *)malloc(record_size);
   memset(record_data, 0, record_size);
 
+  // 创建空值位图对象，以便在设置字段值时使用
+  int user_field_num = table_meta_.field_num() - table_meta_.sys_field_num();
+  common::Bitmap null_bitmap(record_data, user_field_num);
+
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
-    // 忽略不可见的系统字段
+    // 目前忽略不可见的系统字段，记录里的这些字段不在这里设置
     const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
     const Value &    value = values[i];
-    // 类型不匹配则进行类型转换
-    if (field->type() != value.attr_type()) {
+    
+    // 只有在字段允许为空的情况下，才设置 空值位图，如果字段不为空则空值位图保持默认的0值，表示非空
+    if (value.is_null()) {
+      if (!field->nullable()) {
+        LOG_WARN("Field %s cannot be NULL", field->name());
+        free(record_data);
+        return RC::INVALID_ARGUMENT;
+      }
+      // 在空值位图中标记该字段为 NULL，不在 record 中存储具体的值，保持默认的0值
+      null_bitmap.set_bit(i);
+      // 向 record 中填充一个对应类型最小值，这样在索引项就能得到填充
+      Value min_value;
+      Value::get_min_value(field->type(), min_value, field->len());
+      rc = set_value_to_record(record_data, min_value, field);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to set min value to record. table name:%s,field name:%s,value:%s ",
+            table_meta_.name(), field->name(), value.to_string().c_str());
+        break;
+      }
+    }
+    // 类型不匹配则进行类型转换，但要注意空值不能转换
+    else if (field->type() != value.attr_type()) {
       Value real_value;
       rc = Value::cast_to(value, field->type(), real_value);
       if (OB_FAIL(rc)) {
@@ -438,26 +465,56 @@ RC Table::build_updated_record(const Record &old_record,
   }
   new_record.set_rid(old_record.rid());
 
-  // 2. 遍历需要更新的字段
+  // 2. 获取用户字段数量并初始化空值位图
+  int            user_field_num = table_meta_.field_num() - table_meta_.sys_field_num();
+  common::Bitmap null_bitmap(new_record.data(), user_field_num);
+
+  // 3. 遍历需要更新的字段
   for (const auto& field_info : fields) {
     const FieldMeta* field = field_info.field;
     const Value& value = field_info.value;
-    
+
     // 3. [复用] 调用已有的、LOB 感知的 `set_value_to_record`
     //    这个函数知道如何处理 TEXTS (调用 LOB Handler)
     //    和所有其他类型 (调用 memcpy)。
-    
-    // 类型不匹配则进行类型转换 (逻辑同 make_record)
-    if (field->type() != value.attr_type()) {
-      Value real_value;
-      rc = Value::cast_to(value, field->type(), real_value);
+    // 4. 处理 NULL 值
+    if (value.is_null()) {
+      // 4.1 检查字段是否允许为空
+      if (!field->nullable()) {
+        LOG_WARN("Field %s cannot be NULL", field->name());
+        return RC::INVALID_ARGUMENT;
+      }
+
+      // 4.2 在空值位图中标记该字段为 NULL
+      // field_id 用于定位空值位图中的位（用户字段从0开始）
+      null_bitmap.set_bit(field->field_id());
+
+      // 4.3 向 record 中填充一个对应类型最小值，这样索引项就能得到填充
+      Value min_value;
+      Value::get_min_value(field->type(), min_value, field->len());
+      rc = set_value_to_record(new_record.data(), min_value, field);
       if (OB_FAIL(rc)) {
-        LOG_WARN("failed to cast value during update build. field=%s", field->name());
+        LOG_WARN("failed to set min value to record. table name:%s, field name:%s",
+            table_meta_.name(), field->name());
         return rc;
       }
-      rc = set_value_to_record(new_record.data(), real_value, field);
-    } else {
-      rc = set_value_to_record(new_record.data(), value, field);
+    }
+    // 5. 处理非 NULL 值
+    else {
+      // 5.1 清除空值位图对应位（设置为0，表示该字段非NULL）
+      null_bitmap.clear_bit(field->field_id());
+      // 类型不匹配则进行类型转换 (逻辑同 make_record)
+      if (field->type() != value.attr_type()) {
+        Value real_value;
+        rc = Value::cast_to(value, field->type(), real_value);
+        if (OB_FAIL(rc)) {
+          LOG_WARN("failed to cast value during update build. field=%s", field->name());
+          return rc;
+        }
+        rc = set_value_to_record(new_record.data(), real_value, field);
+      } else {
+        rc = set_value_to_record(new_record.data(), value, field);
+      }
     }
 
     if (OB_FAIL(rc)) {

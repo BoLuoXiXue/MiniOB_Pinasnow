@@ -15,6 +15,11 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple.h"
 #include "sql/expr/arithmetic_operator.hpp"
+#include <cmath>  // 为 functionexpr 增加此头文件
+// 为子查询新增头文件
+#include "sql/stmt/select_stmt.h"
+#include "sql/operator/logical_operator.h"
+#include "sql/operator/physical_operator.h"
 
 using namespace std;
 
@@ -91,7 +96,7 @@ RC CastExpr::cast(const Value &value, Value &cast_value) const
 RC CastExpr::get_value(const Tuple &tuple, Value &result) const
 {
   Value value;
-  RC rc = child_->get_value(tuple, value);
+  RC    rc = child_->get_value(tuple, value);
   if (rc != RC::SUCCESS) {
     return rc;
   }
@@ -102,7 +107,7 @@ RC CastExpr::get_value(const Tuple &tuple, Value &result) const
 RC CastExpr::get_column(Chunk &chunk, Column &column)
 {
   Column child_column;
-  RC rc = child_->get_column(chunk, child_column);
+  RC     rc = child_->get_column(chunk, child_column);
   if (rc != RC::SUCCESS) {
     return rc;
   }
@@ -122,7 +127,7 @@ RC CastExpr::get_column(Chunk &chunk, Column &column)
 RC CastExpr::try_get_value(Value &result) const
 {
   Value value;
-  RC rc = child_->try_get_value(value);
+  RC    rc = child_->try_get_value(value);
   if (rc != RC::SUCCESS) {
     return rc;
   }
@@ -134,16 +139,50 @@ RC CastExpr::try_get_value(Value &result) const
 
 ComparisonExpr::ComparisonExpr(CompOp comp, unique_ptr<Expression> left, unique_ptr<Expression> right)
     : comp_(comp), left_(std::move(left)), right_(std::move(right))
-{
-}
+{}
 
 ComparisonExpr::~ComparisonExpr() {}
 
 RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &result) const
 {
-  RC  rc         = RC::SUCCESS;
+  RC rc = RC::SUCCESS;
+
+  // 处理 IS NULL 和 IS NOT NULL 的情况
+  if (comp_ == IS_NULL) {
+    // IS NULL: 左边是 NULL 且右边也是 NULL 时返回 true
+    if (!right.is_null()) {
+      LOG_WARN("IS NULL operator requires NULL value on the right side");
+      return RC::INVALID_ARGUMENT;
+    }
+    result = left.is_null();
+    return RC::SUCCESS;
+  }
+
+  if (comp_ == IS_NOT_NULL) {
+    // IS NOT NULL: 左边非 NULL 且右边是 NULL 时返回 true
+    if (!right.is_null()) {
+      LOG_WARN("IS NOT NULL operator requires NULL value on the right side");
+      return RC::INVALID_ARGUMENT;
+    }
+    result = !left.is_null();
+    return RC::SUCCESS;
+  }
+
+  // 对于其他比较运算符(=, <, >, <=, >=, <>)
+  // 只要有一个操作数是 NULL，结果就是 false
+  if (left.is_null() || right.is_null()) {
+    result = false;
+    return RC::SUCCESS;
+  }
+
   int cmp_result = left.compare(right);
-  result         = false;
+
+  // 如果 compare 返回 INT32_MAX，表示无法比较，若代码没有错误不可能出现这种情况，所以直接 assert
+  if (cmp_result == INT32_MAX) {
+    ASSERT(false, "failed to compare values");
+  }
+
+  result = false;
   switch (comp_) {
     case EQUAL_TO: {
       result = (0 == cmp_result);
@@ -172,11 +211,37 @@ RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &re
   return rc;
 }
 
+// 在比较表达式简化规则中调用，若返回 SUCCESS 意味着该表达式可以使用确定的 true 或 false 值代替
 RC ComparisonExpr::try_get_value(Value &cell) const
 {
+  // 检查左表达式
+  if (left_->type() == ExprType::VALUE) {
+    ValueExpr *left_value_expr = static_cast<ValueExpr *>(left_.get());
+    const Value &left_cell = left_value_expr->get_value();
+    
+    // 如果左值是 NULL，并且比较运算符不是 IS_NULL 和 IS_NOT_NULL ，而是普通的比较运算符，直接返回 false
+    if (left_cell.is_null() && comp_ != IS_NULL && comp_ != IS_NOT_NULL) {
+      cell.set_boolean(false);
+      return RC::SUCCESS;
+    }
+  }
+  
+  // 检查右表达式
+  if (right_->type() == ExprType::VALUE) {
+    ValueExpr *right_value_expr = static_cast<ValueExpr *>(right_.get());
+    const Value &right_cell = right_value_expr->get_value();
+    
+    // 如果右值是 NULL，直接返回 false
+    if (right_cell.is_null() && comp_ != IS_NULL && comp_ != IS_NOT_NULL) {
+      cell.set_boolean(false);
+      return RC::SUCCESS;
+    }
+  }
+  
+  // 如果两个表达式都是 VALUE 且都不是 NULL，走原逻辑
   if (left_->type() == ExprType::VALUE && right_->type() == ExprType::VALUE) {
-    ValueExpr *  left_value_expr  = static_cast<ValueExpr *>(left_.get());
-    ValueExpr *  right_value_expr = static_cast<ValueExpr *>(right_.get());
+    ValueExpr   *left_value_expr  = static_cast<ValueExpr *>(left_.get());
+    ValueExpr   *right_value_expr = static_cast<ValueExpr *>(right_.get());
     const Value &left_cell        = left_value_expr->get_value();
     const Value &right_cell       = right_value_expr->get_value();
 
@@ -250,10 +315,10 @@ RC ComparisonExpr::eval(Chunk &chunk, vector<uint8_t> &select)
       rows = left_column.count();
     }
     for (int i = 0; i < rows; ++i) {
-      Value left_val = left_column.get_value(i);
+      Value left_val  = left_column.get_value(i);
       Value right_val = right_column.get_value(i);
-      bool        result   = false;
-      rc                   = compare_value(left_val, right_val, result);
+      bool  result    = false;
+      rc              = compare_value(left_val, right_val, result);
       if (rc != RC::SUCCESS) {
         LOG_WARN("failed to compare tuple cells. rc=%s", strrc(rc));
         return rc;
@@ -308,12 +373,14 @@ RC ConjunctionExpr::get_value(const Tuple &tuple, Value &value) const
       return rc;
     }
     bool bool_value = tmp_value.get_boolean();
+    // 短路求值
     if ((conjunction_type_ == Type::AND && !bool_value) || (conjunction_type_ == Type::OR && bool_value)) {
       value.set_boolean(bool_value);
       return rc;
     }
   }
-
+  // 如果跳出循环而没有返回，说明对于 AND 来说所有子表达式都为 true，对于 OR 来说所有子表达式都为 false，那么
+  // default_value 就是结果
   bool default_value = (conjunction_type_ == Type::AND);
   value.set_boolean(default_value);
   return rc;
@@ -340,6 +407,8 @@ bool ArithmeticExpr::equal(const Expression &other) const
   return arithmetic_type_ == other_arith_expr.arithmetic_type() && left_->equal(*other_arith_expr.left_) &&
          right_->equal(*other_arith_expr.right_);
 }
+
+// value_type 函数用于返回或静态推断表达式的结果
 AttrType ArithmeticExpr::value_type() const
 {
   if (!right_) {
@@ -352,6 +421,7 @@ AttrType ArithmeticExpr::value_type() const
     return AttrType::INTS;
   }
 
+  // 其他情况一律返回浮点型，包括除法，以及有浮点、字符串、日期类型参与的运算
   return AttrType::FLOATS;
 }
 
@@ -359,7 +429,15 @@ RC ArithmeticExpr::calc_value(const Value &left_value, const Value &right_value,
 {
   RC rc = RC::SUCCESS;
 
-  const AttrType target_type = value_type();
+  // target_type 在左右表达式有一个表达式结果为 NULL 类型时就会被设置成 NULL 类型，进而把运算引向 NULL 类型中，最终实现
+  // NULL 类型在计算中的传播
+  AttrType target_type;
+  if (left_value.is_null() || right_value.is_null()) {
+    target_type = AttrType::NULLS;
+  }
+  else{
+    target_type = value_type();
+  }
   value.set_type(target_type);
 
   switch (arithmetic_type_) {
@@ -471,6 +549,12 @@ RC ArithmeticExpr::get_value(const Tuple &tuple, Value &value) const
     LOG_WARN("failed to get value of left expression. rc=%s", strrc(rc));
     return rc;
   }
+
+  // 注意：单目运算符没有 right_，例如负号运算，此时 right_value 保持默认值，不能调用 right_->get_value 引发空指针异常
+  if (!right_) {
+    return calc_value(left_value, Value(), value);
+  }
+
   rc = right_->get_value(tuple, right_value);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to get value of right expression. rc=%s", strrc(rc));
@@ -597,6 +681,22 @@ unique_ptr<Aggregator> AggregateExpr::create_aggregator() const
       aggregator = make_unique<SumAggregator>();
       break;
     }
+    case Type::COUNT: {
+      aggregator = make_unique<CountAggregator>();
+      break;
+    }
+    case Type::AVG: {
+      aggregator = make_unique<AvgAggregator>();
+      break;
+    }
+    case Type::MAX: {
+      aggregator = make_unique<MaxAggregator>();
+      break;
+    }
+    case Type::MIN: {
+      aggregator = make_unique<MinAggregator>();
+      break;
+    }
     default: {
       ASSERT(false, "unsupported aggregate type");
       break;
@@ -607,6 +707,7 @@ unique_ptr<Aggregator> AggregateExpr::create_aggregator() const
 
 RC AggregateExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  // 不使用 group by 逻辑算子创建时的 pos 机制，而是直接匹配 TupleCellSpec 从 Tuple 中获取值
   return tuple.find_cell(TupleCellSpec(name()), value);
 }
 
@@ -627,4 +728,426 @@ RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &ty
     rc = RC::INVALID_ARGUMENT;
   }
   return rc;
+}
+////////////////////////////////////////////////////////////////////////////////
+// FunctionExpr Implementation
+
+FunctionExpr::FunctionExpr(Type type, Expression *child, Value additional_param)
+    : func_type_(type), child_(child), additional_param_(additional_param)
+{}
+
+FunctionExpr::FunctionExpr(Type type, unique_ptr<Expression> child, Value additional_param)
+    : func_type_(type), child_(std::move(child)), additional_param_(additional_param)
+{}
+
+bool FunctionExpr::equal(const Expression &other) const
+{
+  if (this == &other) {
+    return true;
+  }
+  if (type() != other.type()) {
+    return false;
+  }
+  const auto &other_func_expr = static_cast<const FunctionExpr &>(other);
+  // 在目前的实现中，相同类型的 FunctionExpr 的 additional_param_ 一定是相同类型的 Value，因此可以直接比较
+  return func_type_ == other_func_expr.func_type_ && child_->equal(*other_func_expr.child_) &&
+         additional_param_.compare(other_func_expr.additional_param_) == 0;
+}
+
+AttrType FunctionExpr::value_type() const
+{
+  switch (func_type_) {
+    case Type::LENGTH: return AttrType::INTS;
+    case Type::ROUND: return AttrType::FLOATS;
+    case Type::DATE_FORMAT: return AttrType::CHARS;
+    default: return AttrType::UNDEFINED;
+  }
+}
+
+int FunctionExpr::value_length() const
+{
+  switch (func_type_) {
+    case Type::LENGTH: return sizeof(int);
+    case Type::ROUND: return sizeof(float);
+    // 暂时设 DATE_FORMAT 返回的字符串最大长度为 255
+    case Type::DATE_FORMAT: return 255;  // 字符串类型，返回最大长度
+    default: return 4;
+  }
+}
+
+RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
+{
+  Value child_value;
+  RC    rc = child_->get_value(tuple, child_value);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 处理 NULL 值
+  if (child_value.is_null()) {
+    value.set_null();
+    return RC::SUCCESS;
+  }
+
+  switch (func_type_) {
+    case Type::LENGTH: return calc_length(child_value, value);
+    case Type::ROUND: return calc_round(child_value, value);
+    case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    default: return RC::UNIMPLEMENTED;
+  }
+}
+
+// 暂时不管 column 版本的实现
+// RC FunctionExpr::get_column(Chunk &chunk, Column &column)
+// {
+//   if (pos_ != -1) {
+//     column.reference(chunk.column(pos_));
+//     return RC::SUCCESS;
+//   }
+
+//   Column child_column;
+//   RC     rc = child_->get_column(chunk, child_column);
+//   if (rc != RC::SUCCESS) {
+//     return rc;
+//   }
+
+//   column.init(value_type(), value_length(), child_column.count());
+
+//   for (int i = 0; i < child_column.count(); ++i) {
+//     Value child_value = child_column.get_value(i);
+//     Value result_value;
+
+//     // 处理 NULL 值
+//     if (child_value.is_null()) {
+//       result_value.set_null();
+//       column.append_value(result_value);
+//       continue;
+//     }
+
+//     switch (func_type_) {
+//       case Type::LENGTH: rc = calc_length(child_value, result_value); break;
+//       case Type::ROUND: rc = calc_round(child_value, result_value); break;
+//       case Type::DATE_FORMAT: rc = calc_date_format(child_value, result_value); break;
+//       default: rc = RC::UNIMPLEMENTED; break;
+//     }
+
+//     if (rc != RC::SUCCESS) {
+//       return rc;
+//     }
+
+//     column.append_value(result_value);
+//   }
+
+//   return RC::SUCCESS;
+// }
+
+RC FunctionExpr::try_get_value(Value &value) const
+{
+  Value child_value;
+  RC    rc = child_->try_get_value(child_value);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 处理 NULL 值
+  if (child_value.is_null()) {
+    value.set_null();
+    return RC::SUCCESS;
+  }
+
+  switch (func_type_) {
+    case Type::LENGTH: return calc_length(child_value, value);
+    case Type::ROUND: return calc_round(child_value, value);
+    case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    default: return RC::UNIMPLEMENTED;
+  }
+}
+
+RC FunctionExpr::calc_length(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是字符串类型，否则返回错误
+  if (input.attr_type() != AttrType::CHARS) {
+    LOG_WARN("LENGTH function requires a string input");
+    return RC::INVALID_ARGUMENT;
+  }
+  // 转换为字符串并计算长度
+  string str_value = input.to_string();
+  result.set_int(static_cast<int>(str_value.length()));
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_round(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是浮点类型，否则返回错误
+  if (input.attr_type() != AttrType::FLOATS) {
+    LOG_WARN("ROUND function requires a float input");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  float value = input.get_float();
+
+  // 检查是否有第二个参数（小数位数）
+  int decimal_places = 0;
+  if (additional_param_.attr_type() != AttrType::UNDEFINED) {
+    // 检查额外参数是否符合要求
+    if (additional_param_.attr_type() != AttrType::INTS) {
+      LOG_WARN("ROUND function requires an integer as the second argument for decimal places");
+      return RC::INVALID_ARGUMENT;
+    }
+    decimal_places = additional_param_.get_int();
+  }
+
+  // 银行家舍入法（四舍六入五成双）
+  // 将小数点向右移动 decimal_places（若为负数，则向左移动）位，保证小数点在所要求的舍入位置末尾，对该整数进行四舍五入后再将小数点移回
+  float multiplier = std::pow(10.0f, decimal_places);
+  float scaled     = value * multiplier;
+
+  // 获取整数部分和小数部分
+  float int_part;
+  float frac_part = std::modf(scaled, &int_part);
+
+  // 处理负数情况
+  float abs_frac = std::fabs(frac_part);
+
+  float rounded;
+  if (abs_frac < 0.5f - 1e-9f) {
+    // 小于 0.5，舍去
+    rounded = int_part;
+  } else if (abs_frac > 0.5f + 1e-9f) {
+    // 大于 0.5，进位
+    rounded = int_part + (frac_part > 0 ? 1.0f : -1.0f);
+  } else {
+    // 等于 0.5，采用奇进偶舍（五成双）
+    int int_value = static_cast<int>(int_part);
+    if (int_value % 2 == 0) {
+      // 偶数，舍去
+      rounded = int_part;
+    } else {
+      // 奇数，进位
+      rounded = int_part + (frac_part > 0 ? 1.0f : -1.0f);
+    }
+  }
+
+  result.set_float(rounded / multiplier);
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_date_format(const Value &input, Value &result) const
+{
+  // 题目要求输入必须是日期字符串类型，否则返回错误
+  // 尝试将 input 转换成 date 类型，以验证其为日期字符串
+  Value date_value;
+  RC    rc = input.cast_to(input, AttrType::DATES, date_value);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("DATE_FORMAT function requires a date string input");
+    return rc;
+  }
+
+  // 从 date 类型 value 中获取日期字符串
+  string date_str = date_value.to_string();
+
+  // 获取格式字符串
+  string format_str;
+  if (additional_param_.attr_type() == AttrType::CHARS) {
+    format_str = additional_param_.get_string();
+  } else {
+    LOG_WARN("DATE_FORMAT requires a format string");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  string formatted = format_date_string(date_str, format_str);
+  result.set_string(formatted.c_str());
+
+  return RC::SUCCESS;
+}
+
+string FunctionExpr::format_date_string(const string &date_str, const string &format) const
+{
+  // 解析日期字符串 (假设格式为 YYYY-MM-DD)
+  int year = 0, month = 0, day = 0;
+
+  // 尝试解析日期
+  // 程序不出现错误不可能解析失败
+  if (sscanf(date_str.c_str(), "%d-%d-%d", &year, &month, &day) != 3) {
+    ASSERT(false, "failed to parse date string");
+  }
+
+  // 月份名称数组
+  const char *month_names[] = {"January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"};
+
+  string result;
+  size_t i = 0;
+
+  while (i < format.length()) {
+    if (format[i] == '%' && i + 1 < format.length()) {
+      char specifier = format[i + 1];
+      switch (specifier) {
+        case 'Y':  // 四位年份
+          result += std::to_string(year);
+          break;
+        case 'y':  // 两位年份
+        {
+          int short_year = year % 100;
+          if (short_year < 10) {
+            result += "0";
+          }
+          result += std::to_string(short_year);
+        } break;
+        case 'm':  // 两位月份（01-12）
+          if (month < 10) {
+            result += "0";
+          }
+          result += std::to_string(month);
+          break;
+        case 'd':  // 两位日期（01-31）
+          if (day < 10) {
+            result += "0";
+          }
+          result += std::to_string(day);
+          break;
+        case 'D':  // 日期（1-31）
+          if(day % 10 == 1 && day != 11){
+            result += std::to_string(day) + "st";
+          } else if(day % 10 == 2 && day != 12){
+            result += std::to_string(day) + "nd";
+          } else if(day % 10 == 3 && day != 13){
+            result += std::to_string(day) + "rd";
+          } else {
+            result += std::to_string(day) + "th";
+          }
+          break;
+        case 'M':  // 月份名称
+          if (month >= 1 && month <= 12) {
+            result += month_names[month - 1];
+          } else {
+            result += "Invalid";
+          }
+          break;
+        default:  // 非法格式符，去掉 % 保留格式符字符
+          result += specifier;
+          break;
+      }
+      i += 2;  // 跳过 % 和格式符
+    } else {
+      result += format[i];
+      i++;
+    }
+  }
+
+  return result;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// UnboundSubQueryExpr Implementation
+
+UnboundSubQueryExpr::UnboundSubQueryExpr(ParsedSqlNode *parsed_sql_node) : parsed_sql_node_(parsed_sql_node) {}
+
+UnboundSubQueryExpr::UnboundSubQueryExpr(unique_ptr<ParsedSqlNode> parsed_sql_node)
+    : parsed_sql_node_(std::move(parsed_sql_node))
+{}
+
+unique_ptr<Expression> UnboundSubQueryExpr::copy() const
+{
+  // 未绑定的子查询表达式不应该被复制
+  // 因为它只是一个临时的中间状态，会在绑定阶段被转换为 SubQueryExpr
+  LOG_WARN("UnboundSubQueryExpr should not be copied");
+  return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// SubQueryExpr Implementation
+
+SubQueryExpr::SubQueryExpr(SelectStmt *select_stmt)
+    : select_stmt_(select_stmt), logical_operator_(nullptr), physical_operator_(nullptr), outer_tuple_(nullptr)
+{}
+
+SubQueryExpr::~SubQueryExpr() = default;
+
+unique_ptr<Expression> SubQueryExpr::copy() const
+{
+  // 子查询表达式的复制比较复杂，因为它包含 SelectStmt、LogicalOperator 和 PhysicalOperator
+  // 在当前实现中，我们不支持子查询表达式的深拷贝
+  LOG_WARN("SubQueryExpr copy is not fully implemented");
+
+  // 如果需要实现，需要递归复制 SelectStmt、LogicalOperator 和 PhysicalOperator
+  // 这里先返回 nullptr，表示不支持
+  return nullptr;
+}
+
+AttrType SubQueryExpr::value_type() const
+{
+  if (nullptr == select_stmt_) {
+    return AttrType::UNDEFINED;
+  }
+
+  // 获取子查询的投影表达式
+  const vector<unique_ptr<Expression>> &query_exprs = select_stmt_->query_expressions();
+
+  if (query_exprs.empty()) {
+    LOG_WARN("subquery has no projection expressions");
+    return AttrType::UNDEFINED;
+  }
+
+  // 子查询的值类型由第一个投影表达式决定
+  // 对于 IN/NOT IN 子查询，应该只有一列
+  return query_exprs[0]->value_type();
+}
+
+RC SubQueryExpr::get_value(const Tuple &tuple, Value &value) const
+{
+  // 在执行阶段，通过物理算子获取子查询的结果
+  if (nullptr == physical_operator_) {
+    LOG_WARN("subquery has no physical operator");
+    return RC::INTERNAL;
+  }
+
+  // TODO: 这里需要实现子查询的执行逻辑
+  // 1. 如果是关联子查询，需要设置外层 tuple
+  // 2. 打开物理算子
+  // 3. 获取结果
+  // 4. 关闭物理算子
+
+  // 暂时返回未实现
+  return RC::UNIMPLEMENTED;
+}
+
+RC SubQueryExpr::try_get_value(Value &value) const
+{
+  // 对于非关联子查询，可以在没有 tuple 的情况下执行
+  // 但需要物理算子已经准备好
+
+  if (nullptr == physical_operator_) {
+    LOG_WARN("subquery has no physical operator");
+    return RC::INTERNAL;
+  }
+
+  // TODO: 实现非关联子查询的预执行
+  // 暂时返回未实现
+  return RC::UNIMPLEMENTED;
+}
+
+void SubQueryExpr::set_select_stmt(unique_ptr<SelectStmt> stmt) { select_stmt_ = std::move(stmt); }
+
+void SubQueryExpr::set_logical_operator(unique_ptr<LogicalOperator> oper) { logical_operator_ = std::move(oper); }
+
+void SubQueryExpr::set_physical_operator(unique_ptr<PhysicalOperator> oper) { physical_operator_ = std::move(oper); }
+
+int SubQueryExpr::column_count() const
+{
+  if (nullptr == select_stmt_) {
+    return 0;
+  }
+
+  return static_cast<int>(select_stmt_->query_expressions().size());
 }

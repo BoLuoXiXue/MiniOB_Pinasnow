@@ -151,22 +151,29 @@ RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
 {
   std::vector<char> key_buffer(attr_length_);
   build_key_buffer(record, key_buffer);
-  
+
   // 对于唯一索引，在插入前检查该键是否已存在
   if (index_meta_.is_unique()) {
-    std::list<RID> existing_rids;
-    RC rc = index_handler_.get_entry(key_buffer.data(), attr_length_, existing_rids);
-    
-    if (rc == RC::SUCCESS && !existing_rids.empty()) {
-      // 如果找到已存在的键，返回重复键错误
-      LOG_TRACE("Duplicate key found in unique index %s", index_meta_.name());
-      return RC::RECORD_DUPLICATE_KEY;
-    } else if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
-      // 查询过程中出错
-      return rc;
+    // 新增：如果键值包含 NULL，则不进行唯一性检查
+    // 但仍然要插入索引，以支持索引扫描
+    if (!contains_null_in_key(record)) {
+      std::list<RID> existing_rids;
+      RC             rc = index_handler_.get_entry(key_buffer.data(), attr_length_, existing_rids);
+
+      if (rc == RC::SUCCESS && !existing_rids.empty()) {
+        // 如果找到已存在的键，返回重复键错误
+        LOG_TRACE("Duplicate key found in unique index %s", index_meta_.name());
+        return RC::RECORD_DUPLICATE_KEY;
+      } else if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
+        // 查询过程中出错
+        return rc;
+      }
+    } else {
+      LOG_TRACE("Skip unique check for NULL key in index %s", index_meta_.name());
     }
   }
-  
+
+  // 即使键值包含 NULL，也仍然要插入
   return index_handler_.insert_entry(key_buffer.data(), rid);
 }
 
@@ -374,6 +381,12 @@ RC BplusTreeIndex::check_unique_conflict(const Record &new_record, const Record 
     return RC::SUCCESS;
   }
 
+  // 新增：如果新记录的键值包含 NULL，则不会有冲突，因为 NULL 值不参与唯一性约束
+  if (contains_null_in_key(new_record.data())) {
+    LOG_TRACE("New key contains NULL, skip unique check for index %s", index_meta_.name());
+    return RC::SUCCESS;
+  }
+
   // 2. 从更新后的记录(new_record)中构建出索引键。
   //    这里我们复用已有的私有辅助函数 build_key_buffer。
   std::vector<char> key_buffer(attr_length_);
@@ -415,4 +428,35 @@ RC BplusTreeIndex::check_unique_conflict(const Record &new_record, const Record 
     LOG_WARN("Error occurred during unique key check.", "rc", strrc(rc));
     return rc;
   }
+}
+
+/**
+ * @brief 检查记录中索引字段是否包含 NULL 值
+ * @param record 记录数据
+ * @return true 如果任何索引字段为 NULL
+ */
+bool BplusTreeIndex::contains_null_in_key(const char *record) const
+{
+  if (!table_) {
+    return false;
+  }
+
+  const TableMeta &table_meta = table_->table_meta();
+
+  // 检查索引的每个字段
+  for (const FieldMeta *field_meta : field_metas_) {
+    // 如果字段不允许 NULL，则跳过检查
+    if (!field_meta->nullable()) {
+      continue;
+    }
+
+    // 检查该字段的 NULL 位图
+    common::Bitmap null_bitmap(const_cast<char *>(record), table_meta.field_num());
+    if (null_bitmap.get_bit(field_meta->field_id())) {
+      // 该字段为 NULL
+      return true;
+    }
+  }
+
+  return false;
 }

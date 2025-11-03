@@ -18,6 +18,10 @@ See the Mulan PSL v2 for more details. */
 
 int DateType::compare(const Value &left, const Value &right) const
 {
+  // 本来应该只能同类型比较，但 group by 情况下会出现和 NULL 比较的情况，这时只要不返回0即可
+  if(right.is_null()) {
+    return 1;
+  }
   ASSERT(left.attr_type() == AttrType::DATES && right.attr_type() == AttrType::DATES, "invalid type");
   return common::compare_int((void *)&left.value_.int_value_, (void *)&right.value_.int_value_);
 }
@@ -42,6 +46,10 @@ RC DateType::set_value_from_str(Value &val, const string &data) const
 RC DateType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
+    case AttrType::NULLS: {
+      result.set_null();
+      break;
+    }
     default: return RC::UNIMPLEMENTED;
   }
   return RC::SUCCESS;
@@ -51,6 +59,9 @@ int DateType::cast_cost(AttrType type)
 {
   if (type == AttrType::DATES) {
     return 0;
+  }
+  else if (type == AttrType::NULLS) {
+    return 1;
   }
   return INT32_MAX;
 }
@@ -64,4 +75,11 @@ RC DateType::to_string(const Value &val, string &result) const
   ss << year << "-" << setfill('0') << setw(2) << month << "-" << setw(2) << day;
   result = ss.str();
   return RC::SUCCESS;
+}
+
+void DateType::get_min_value(Value &val) const
+{
+  // 使用 0 (表示 0000-00-00) 作为 NULL 的最小值表示
+  // 这是一个无效日期，不可能在正常数据中出现
+  val.set_date(0);
 }

@@ -23,6 +23,29 @@
             "preLaunchTask": "build_debug"
         },
         {
+            "type": "cppdbg",
+            "request": "launch",
+            "name": "Client Debug",
+            "program": "${workspaceFolder}/${defaultBuildTask}/bin/observer",
+            "args": [
+                "-f",
+                "${workspaceFolder}/etc/observer.ini",
+                "-p",
+                "6789"
+            ],
+            "cwd": "${workspaceFolder}/${defaultBuildTask}/",
+            "internalConsoleOptions": "openOnSessionStart",
+            "stopAtEntry": false,
+            "environment": [],
+            "externalConsole": false,
+            // 仅在 Mac OS 上使用 lldb 调试，其他平台使用默认的 gdb 调试
+            "osx": {
+                "MIMode": "lldb",
+                "externalConsole": true
+            },
+            "preLaunchTask": "build_debug"
+        },
+        {
             // 需要插件 CodeLLDB 才能进行 lldb 调试
             "type": "lldb",
             "request": "launch",

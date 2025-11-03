@@ -32,17 +32,11 @@ public:
 
   RC cast_to(const Value &val, AttrType type, Value &result) const override;
 
-  int cast_cost(const AttrType type) override
-  {
-    if (type == AttrType::INTS) {
-      return 0;
-    } else if (type == AttrType::FLOATS) {
-      return 1;
-    }
-    return INT32_MAX;
-  }
+  int cast_cost(const AttrType type) override;
 
   RC set_value_from_str(Value &val, const string &data) const override;
 
   RC to_string(const Value &val, string &result) const override;
+
+  void get_min_value(Value &val) const override;
 };

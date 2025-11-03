@@ -36,9 +36,13 @@ RC NestedLoopJoinPhysicalOperator::open(Trx *trx)
 
 RC NestedLoopJoinPhysicalOperator::next()
 {
-  RC   rc             = RC::SUCCESS;
+  RC rc = RC::SUCCESS;
+
+  // 这里的原实现是错误的，会落入无限循环，之所以没有被发现是因为在 join_physical_operator.h/cpp 中有还有该类的相同实现，除了 next 函数之外其他都相同，NestedLoopJoinPhysicalOperator 的 next 会调用到那里去，而那里没有问题
+  // 循环直到找到满足连接条件的记录对
   while (RC::SUCCESS == rc) {
     bool left_need_step = (left_tuple_ == nullptr);
+
     if (round_done_) {
       left_need_step = true;
     }
@@ -53,6 +57,7 @@ RC NestedLoopJoinPhysicalOperator::next()
     rc = right_next();
     if (rc != RC::SUCCESS) {
       if (rc == RC::RECORD_EOF) {
+        // 右表遍历完一轮，继续处理左表下一条
         rc = RC::SUCCESS;
         round_done_ = true;
         continue;
@@ -60,7 +65,23 @@ RC NestedLoopJoinPhysicalOperator::next()
         return rc;
       }
     }
+
+    // 对当前的 joined tuple 进行过滤
+    bool filter_result = false;
+    rc                 = filter(filter_result);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to filter joined tuple. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    if (filter_result) {
+      // 通过过滤，返回这条记录
+      return RC::SUCCESS;
+    }
+
+    // 未通过过滤，继续循环获取下一条
   }
+
   return rc;
 }
 
@@ -129,5 +150,37 @@ RC NestedLoopJoinPhysicalOperator::right_next()
 
   right_tuple_ = right_->current_tuple();
   joined_tuple_.set_right(right_tuple_);
+  return rc;
+}
+
+RC NestedLoopJoinPhysicalOperator::filter(bool &result)
+{
+  RC    rc = RC::SUCCESS;
+  Value value;
+
+  // 如果没有连接条件，默认通过（笛卡尔积）
+  if (predicates_.empty()) {
+    result = true;
+    return rc;
+  }
+
+  // 对所有连接条件进行 AND 运算
+  for (unique_ptr<Expression> &expr : predicates_) {
+    rc = expr->get_value(joined_tuple_, value);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to get value from expression. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    bool tmp_result = value.get_boolean();
+    if (!tmp_result) {
+      // 任何一个条件不满足，直接返回 false
+      result = false;
+      return rc;
+    }
+  }
+
+  // 所有条件都满足
+  result = true;
   return rc;
 }

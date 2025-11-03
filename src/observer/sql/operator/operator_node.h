@@ -38,6 +38,7 @@ enum class OpType
   LOGICALLIMIT,
   LOGICALANALYZE,
   LOGICALEXPLAIN,
+  LOGICALORDERBY,  // 新增
   // Separation of logical and physical operators
   LOGICALPHYSICALDELIMITER,
 
@@ -46,7 +47,7 @@ enum class OpType
   CALCULATE,
   SEQSCAN,
   INDEXSCAN,
-  ORDERBY,
+  ORDERBY, // 已有 orderbr
   LIMIT,
   INNERINDEXJOIN,
   INNERNLJOIN,
@@ -103,7 +104,7 @@ public:
     for (size_t idx = 0; idx < general_children_.size(); idx++) {
       auto &child       = general_children_[idx];
       auto &other_child = other.general_children_[idx];
-
+      // 该处报错不影响编译通过
       if (*child != *other_child)
         return false;
     }

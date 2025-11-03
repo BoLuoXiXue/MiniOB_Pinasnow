@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/vector.h"
 #include "common/lang/sstream.h"
 #include "common/lang/limits.h"
+#include "common/lang/bitmap.h"
 #include "storage/field/field_meta.h"
 #include "storage/index/index_meta.h"
 #include "storage/buffer/page.h" // 1. 确保包含了 BP_INVALID_PAGE_NUM 的定义
@@ -232,31 +233,95 @@ public:
   }
 
 // record.h
-RC set_field(int field_offset, int field_len, const char *data, int data_len)
-{
-  if (!owner_) {
-    LOG_ERROR("cannot set field when record does not own the memory");
-    return RC::INTERNAL;
-  }
-  if (field_offset + field_len > len_) {
-    LOG_ERROR("invalid offset or length. offset=%d, length=%d, total length=%d", field_offset, field_len, len_);
-    return RC::INVALID_ARGUMENT;
-  }
+// 原 set_field 函数
+// RC set_field(int field_offset, int field_len, const char *data, int data_len)
+// {
+//   if (!owner_) {
+//     LOG_ERROR("cannot set field when record does not own the memory");
+//     return RC::INTERNAL;
+//   }
+//   if (field_offset + field_len > len_) {
+//     LOG_ERROR("invalid offset or length. offset=%d, length=%d, total length=%d", field_offset, field_len, len_);
+//     return RC::INVALID_ARGUMENT;
+//   }
 
-  // 1. 计算真正需要拷贝的长度，取 字段定义长度 和 新数据实际长度 的较小值
-  int copy_len = std::min(field_len, data_len);
+//   // 1. 计算真正需要拷贝的长度，取 字段定义长度 和 新数据实际长度 的较小值
+//   int copy_len = std::min(field_len, data_len);
   
-  // 2. 【正确实现】使用 data_ + field_offset 作为目标地址，而不是修改 data_
-  memcpy(data_ + field_offset, data, copy_len);
+//   // 2. 【正确实现】使用 data_ + field_offset 作为目标地址，而不是修改 data_
+//   memcpy(data_ + field_offset, data, copy_len);
 
-  // 3. (可选但推荐) 如果字段是定长的，且新数据比字段短，用'\0'填充剩余部分
-  //    这可以清除旧数据残留，保证数据清洁
-  if (copy_len < field_len) {
-    memset(data_ + field_offset + copy_len, 0, field_len - copy_len);
-  }
+//   // 3. (可选但推荐) 如果字段是定长的，且新数据比字段短，用'\0'填充剩余部分
+//   //    这可以清除旧数据残留，保证数据清洁
+//   if (copy_len < field_len) {
+//     memset(data_ + field_offset + copy_len, 0, field_len - copy_len);
+//   }
   
-  return RC::SUCCESS;
-}
+//   return RC::SUCCESS;
+// }
+
+// 目前这个函数只在 update 物理算子中被调用，用于更新记录的字段数据
+  RC set_field(const FieldMeta &field_meta, const Value &value, int total_field_num)
+  {
+    if (!owner_) {
+      LOG_ERROR("cannot set field when record does not own the memory");
+      return RC::INTERNAL;
+    }
+
+    int field_offset = field_meta.offset();
+    int field_len    = field_meta.len();
+
+    if (field_offset + field_len > len_) {
+      LOG_ERROR("invalid offset or length. offset=%d, length=%d, total length=%d", 
+              field_offset, field_len, len_);
+      return RC::INVALID_ARGUMENT;
+    }
+
+    // 1. 获取空值位图并初始化
+    common::Bitmap null_bitmap(data_, total_field_num);
+
+    // 2. 检查value是否为NULL
+    if (value.is_null()) {
+      // 2.1 如果字段不允许为空,返回错误
+      if (!field_meta.nullable()) {
+        LOG_ERROR("field %s does not allow NULL value", field_meta.name());
+        return RC::INVALID_ARGUMENT;
+      }
+
+      // 2.2 设置空值位图对应位为1(表示该字段为NULL)
+      // 这是通过 field_id 来定位空值位图中的位，因为 field_id 从 0 开始标识用户字段，系统隐藏列的 field_id 为负数
+      null_bitmap.set_bit(field_meta.field_id());
+      // 2.3 清空字段数据区域(可选,保持数据清洁)
+      //  使用最小值填充字段数据区域
+      Value min_value;
+      Value::get_min_value(field_meta.type(), min_value, field_meta.len());
+      const char *min_data = min_value.data();
+      int         min_len  = min_value.length();
+      int copy_len = std::min(field_len, min_len);
+      memcpy(data_ + field_offset, min_data, copy_len);
+    } else {
+      // 3. 非空值处理
+      // 3.1 清除空值位图对应位(设置为0,表示该字段非NULL)
+      null_bitmap.clear_bit(field_meta.field_id());
+
+      // 3.2 获取实际要拷贝的数据
+      const char *value_data = value.data();
+      int         value_len  = value.length();
+
+      // 3.3 计算实际拷贝长度(取字段定义长度和数据实际长度的较小值)
+      int copy_len = std::min(field_len, value_len);
+
+      // 3.4 将数据拷贝到记录的字段位置
+      memcpy(data_ + field_offset, value_data, copy_len);
+
+      // 3.5 如果字段定义长度大于实际数据长度,用0填充剩余部分
+      if (copy_len < field_len) {
+        memset(data_ + field_offset + copy_len, 0, field_len - copy_len);
+      }
+    }
+
+    return RC::SUCCESS;
+  }
 
   RC reset_filed(int field_offset, int field_len)
   {
