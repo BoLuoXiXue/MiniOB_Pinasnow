@@ -462,11 +462,7 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      if ($$->type == AttrType::TEXTS) {
-        $$->length = LOB_REF_SIZE;
-      } else {
-        $$->length = $4;
-      }
+      $$->length = $4;
       $$->nullable = $6;
     }
     | ID type opt_null_def
@@ -474,7 +470,11 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      $$->length = 4;
+      if ($$->type == AttrType::TEXTS) {
+        $$->length = LOB_REF_SIZE;
+      } else {
+        $$->length = 4;
+      }
       $$->nullable = $3;
     }
     ;

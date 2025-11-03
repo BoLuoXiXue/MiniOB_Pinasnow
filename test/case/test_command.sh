@@ -22,7 +22,7 @@
 python3 miniob_test.py \
   --compile-rebuild \
   --compile-make-args="-j6" \
-  --test-cases=primary-null\
+  --test-cases=primary-text\
   -d \
   --report-only
 
