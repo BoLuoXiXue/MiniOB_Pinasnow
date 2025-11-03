@@ -138,10 +138,7 @@ RC UpdatePhysicalOperator::open(Trx *trx)
              return rc;
         }
 
-        // 缺陷: SQL 执行层
-        //       错误地实现了 LOB 写入逻辑 (高耦合)。
-        // 修复: 将 'new_record' 的构建委托给 Table 层 (低耦合)。
-
+        // 将 'new_record' 的构建委托给 Table 层 (低耦合)。
         Record new_record;
         
         // 2. 调用 Table 层的翻译函数

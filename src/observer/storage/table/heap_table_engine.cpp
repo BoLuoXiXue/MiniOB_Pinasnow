@@ -528,11 +528,10 @@ RC HeapTableEngine::drop_physical_files()
 
 RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
 {
-    // [低耦合实现]: 此函数只关心索引是否被更新，不关心 LOB。
     const TableMeta &meta = *table_meta_;
     bool indexed_col_updated = false;
 
-    // 1. 检查索引列 (保留原有逻辑)
+    // 1. 检查索引列
     for (int i = 0; i < meta.index_num(); ++i) {
         const IndexMeta *index_meta = meta.index(i);
         const FieldMeta *field = meta.field(index_meta->field());
@@ -547,11 +546,8 @@ RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, 
             }
         }
     }
-    
-    // [修复] 删除你当前代码中检查 LOB 的 "if (!needs_slow_path) { ... }" 
-    //        (如你所提供的) 的所有逻辑。
 
-    // 2. 根据检查结果选择执行路径 (保留原有逻辑)
+    // 2. 根据检查结果选择执行路径
     if (indexed_col_updated) {
         // --- 慢速路径：调用索引感知的更新函数 ---
         LOG_TRACE("HeapTableEngine: Performing index-aware in-place update.");
@@ -567,19 +563,14 @@ RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, 
 
 RC HeapTableEngine::update_record_inplace(const Record &record)
 {
-    // [低耦合实现]: 此函数保持不变。
     if (!record.rid().is_valid()) {
         return RC::INVALID_ARGUMENT;
     }
-    // 它调用的 record_handler_->update_record() 将被我们修复为 LOB 感知。
     return record_handler_->update_record(record.rid(), record.data());
 }
 
 RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
-{
-  // [低耦合实现]: 此函数只关心索引，不关心 LOB。
-  // LOB 泄露将在底层的 update_record_inplace() 调用中被修复。
-  
+{  
   RC rc = RC::SUCCESS;
 
   // ===================== 阶段一：前置检查 (Pre-check) =====================
