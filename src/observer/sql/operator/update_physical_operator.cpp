@@ -18,7 +18,7 @@
 #include "storage/record/lob_handler.h"
 
 // 旧构造函数：单字段更新
-UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value)
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field, unique_ptr<Expression> value)
     : table_(table)
 {
   UpdateFieldInfo info;
@@ -28,7 +28,7 @@ UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *fi
 }
 
 // 新构造函数：多字段更新
-UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> fields)
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> &&fields)
     : table_(table), update_fields_(std::move(fields))
 {}
 
@@ -96,14 +96,27 @@ RC UpdatePhysicalOperator::open(Trx *trx)
                 rc = table_->get_record(rid, old_record);
                 if (rc != RC::SUCCESS) return rc;
 
+                // 创建 RowTuple 用于表达式求值
+                RowTuple row_tuple;
+                row_tuple.set_record(&old_record);
+                row_tuple.set_schema(table_, table_->table_meta().field_metas());
+
                 Record new_record;
                 rc = new_record.copy_data(old_record.data(), old_record.len());
                 if (rc != RC::SUCCESS) return rc;
                 
-                // 构建新记录
+                // 构建新记录：对每个字段的表达式求值
                 for (const auto& field_info : update_fields_) {
-                    // 修改 set_field 方法以支持 NULL 值
-                    new_record.set_field(*field_info.field, field_info.value, table_->table_meta().field_num());
+                    // 对表达式求值
+                    Value new_value;
+                    rc = field_info.value->get_value(row_tuple, new_value);
+                    if (rc != RC::SUCCESS) {
+                        LOG_WARN("Failed to evaluate expression for field", "field", field_info.field->name(), "rc", strrc(rc));
+                        return rc;
+                    }
+
+                    // 设置字段值
+                    rc = table_->set_field_value_to_record(new_record, field_info.field, new_value);
                     if (RC::SUCCESS != rc) {
                       LOG_WARN("Failed to set field in new record", "rc", strrc(rc));
                       return rc;
@@ -144,17 +157,33 @@ RC UpdatePhysicalOperator::open(Trx *trx)
              return rc;
         }
 
-        // 将 'new_record' 的构建委托给 Table 层 (低耦合)。
+        // 2. 创建 RowTuple 用于表达式求值
+        RowTuple row_tuple;
+        row_tuple.set_record(&old_record);
+        row_tuple.set_schema(table_, table_->table_meta().field_metas());
+
+        // 3. 准备更新字段的 Value 列表
+        std::vector<std::pair<const FieldMeta*, Value>> field_values;
+        for (const auto& field_info : update_fields_) {
+            Value new_value;
+            rc = field_info.value->get_value(row_tuple, new_value);
+            if (rc != RC::SUCCESS) {
+                LOG_ERROR("Failed to evaluate expression for field", "field", field_info.field->name(), "rc", strrc(rc));
+                return rc;
+            }
+            field_values.emplace_back(field_info.field, new_value);
+        }
+
+        // 4. 构建新记录
+        // 该函数内部通过调用 set_value_to_record 来处理 LOB 字段
         Record new_record;
-        
-        // 2. 调用 Table 层的翻译函数
-        //    此函数 LOB 感知，它会正确构建包含新 LobRef 的 new_record。
-        rc = table_->build_updated_record(old_record, update_fields_, new_record);
+        rc = table_->build_updated_record(old_record, field_values, new_record);
         if (rc != RC::SUCCESS) {
              LOG_ERROR("Update failed: could not build updated record.", "rid", rid.to_string().c_str(), "rc", strrc(rc));
              return rc;
         }
 
+        // 5. 执行更新
         rc = trx_->update_record(table_, old_record, new_record);
         if (rc != RC::SUCCESS) {
             // 如果这里仍然失败，说明可能存在并发问题或其他未预料的错误

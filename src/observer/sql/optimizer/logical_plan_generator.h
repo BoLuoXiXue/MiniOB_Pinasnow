@@ -58,4 +58,6 @@ private:
   RC create_order_by_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator);
   // 为 FilterStmt 中的所有子查询创建逻辑算子
   RC create_subquery_operators_for_filter(FilterStmt *filter_stmt);
+  // 为 UpdateStmt 中的所有子查询创建逻辑算子
+  RC create_subquery_operators_for_update(UpdateStmt *update_stmt);
 };

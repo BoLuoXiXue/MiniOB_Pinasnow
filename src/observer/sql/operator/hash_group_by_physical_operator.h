@@ -27,7 +27,8 @@ See the Mulan PSL v2 for more details. */
 class HashGroupByPhysicalOperator : public GroupByPhysicalOperator
 {
 public:
-  HashGroupByPhysicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions, unique_ptr<Expression> &&having_expression);
+  HashGroupByPhysicalOperator(vector<unique_ptr<Expression>> &&group_by_exprs, vector<Expression *> &&expressions,
+      unique_ptr<Expression> &&having_expression);
 
   virtual ~HashGroupByPhysicalOperator() = default;
 
@@ -35,6 +36,7 @@ public:
   OpType               get_op_type() const override { return OpType::HASHGROUPBY; }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple *outer_tuple) override;
   RC next() override;
   RC close() override;
 
@@ -48,7 +50,7 @@ private:
   using GroupType = tuple<ValueListTuple, GroupValueType>;
 
 private:
-// 根据当前 tuple 的 GROUP BY 字段值，查找对应的 group
+  // 根据当前 tuple 的 GROUP BY 字段值，查找对应的 group
   RC find_group(const Tuple &child_tuple, GroupType *&found_group);
 
 private:
@@ -61,4 +63,5 @@ private:
 
   vector<GroupType>::iterator current_group_;
   bool                        first_emited_ = false;  /// 第一条数据是否已经输出
+  Tuple                      *outer_tuple_ = nullptr; /// 外部 tuple，用于子查询场景
 };

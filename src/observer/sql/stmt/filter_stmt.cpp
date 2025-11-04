@@ -129,12 +129,6 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
 
   // 创建 BinderContext 用于绑定表达式
   BinderContext binder_context;
-  if (outer_context != nullptr) {
-    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
-    for (Table *table : outer_context->query_tables()) {
-      binder_context.add_table(table);
-    }
-  }
 
   // 添加所有表到绑定上下文
   if (tables != nullptr) {
@@ -144,6 +138,16 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
     }
   } else if (default_table != nullptr) {
     binder_context.add_table(default_table);
+  }
+
+  if (outer_context != nullptr) {
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    for (Table *table : outer_context->query_tables()) {
+      binder_context.add_table(table);
+    }
+    for (const auto &alias_pair : outer_context->table_alias_map()) {
+      binder_context.add_table_alias(alias_pair.first, alias_pair.second);
+    }
   }
 
   binder_context.set_db(db);

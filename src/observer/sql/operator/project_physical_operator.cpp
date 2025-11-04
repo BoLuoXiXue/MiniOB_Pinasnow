@@ -24,14 +24,22 @@ ProjectPhysicalOperator::ProjectPhysicalOperator(vector<unique_ptr<Expression>> 
 {
 }
 
-RC ProjectPhysicalOperator::open(Trx *trx)
+RC ProjectPhysicalOperator::open(Trx *trx) { return open(trx, nullptr); }
+
+RC ProjectPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
 {
   if (children_.empty()) {
     return RC::SUCCESS;
   }
 
+  if(outer_tuple) {
+    // JoinedTuple 仅包含左右两个指针，适合在此处使用，用于连接外部tuple和当前tuple，在子查询中传递给表达式计算
+    joined_tuple_ = make_unique<JoinedTuple>();
+    joined_tuple_->set_right(outer_tuple);
+  }
+
   PhysicalOperator *child = children_[0].get();
-  RC                rc    = child->open(trx);
+  RC                rc    = child->open(trx, outer_tuple);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to open child operator: %s", strrc(rc));
     return rc;
@@ -62,11 +70,24 @@ RC ProjectPhysicalOperator::close()
 }
 Tuple *ProjectPhysicalOperator::current_tuple()
 {
-  // 注意 children_ 可能为空，因为存在无表 select，此时 ProjectPhysicalOperator 没有子算子，只有表达式
-  if (children_.empty()) {
-    return &tuple_;
+  Tuple *base_tuple = nullptr;
+  
+  // children 可能为空，此时是 无表 select 场景
+  if (!children_.empty()) {
+    base_tuple = children_[0]->current_tuple();
+    // 考虑子查询场景存在外部 tuple 的情况
+    if (joined_tuple_) {
+      joined_tuple_->set_left(base_tuple);
+      base_tuple = joined_tuple_.get();
+    }
+  } else if (joined_tuple_) {
+    base_tuple = joined_tuple_->right();
   }
-  tuple_.set_tuple(children_[0]->current_tuple());
+  
+  if (base_tuple) {
+    tuple_.set_tuple(base_tuple);
+  }
+  
   return &tuple_;
 }
 

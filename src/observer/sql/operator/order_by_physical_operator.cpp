@@ -22,6 +22,11 @@ OrderByPhysicalOperator::~OrderByPhysicalOperator() { cleanup_temp_files(); }
 
 RC OrderByPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC OrderByPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
   // 首先检查和 open 子算子
   if (children_.empty()) {
     LOG_WARN("order by operator has no child");
@@ -30,9 +35,9 @@ RC OrderByPhysicalOperator::open(Trx *trx)
 
   ASSERT(children_.size() == 1, "order by operator only support one child, but got %d", children_.size());
 
-  RC rc = children_[0]->open(trx);
+  RC rc = children_[0]->open(trx, outer_tuple);
   if (rc != RC::SUCCESS) {
-    LOG_WARN("failed to open child operator. rc=%s", strrc(rc));
+    LOG_WARN("failed to open child operator: %s", strrc(rc));
     return rc;
   }
 

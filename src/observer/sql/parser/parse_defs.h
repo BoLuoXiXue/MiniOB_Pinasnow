@@ -197,7 +197,7 @@ struct DeleteSqlNode
 struct UpdateFieldValue
 {
   string attribute_name;  ///< 更新的字段名
-  Value  value;           ///< 更新的值
+  unique_ptr<Expression>  value;           ///< 更新的值
 };
 
 struct UpdateSqlNode

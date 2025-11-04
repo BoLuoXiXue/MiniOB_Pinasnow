@@ -26,11 +26,19 @@ ScalarGroupByPhysicalOperator::ScalarGroupByPhysicalOperator(vector<Expression *
 
 RC ScalarGroupByPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC ScalarGroupByPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
   ASSERT(children_.size() == 1, "group by operator only support one child, but got %d", children_.size());
+
+  // 保存外部 tuple
+  outer_tuple_ = outer_tuple;
 
   // 先 open 子算子
   PhysicalOperator &child = *children_[0];
-  RC                rc    = child.open(trx);
+  RC                rc    = child.open(trx, outer_tuple);
   if (OB_FAIL(rc)) {
     LOG_INFO("failed to open child operator. rc=%s", strrc(rc));
     return rc;
@@ -50,6 +58,14 @@ RC ScalarGroupByPhysicalOperator::open(Trx *trx)
     if (nullptr == child_tuple) {
       LOG_WARN("failed to get tuple from child operator. rc=%s", strrc(rc));
       return RC::INTERNAL;
+    }
+
+    // 如果有外部 tuple，组合成 JoinedTuple
+    JoinedTuple joined_tuple;
+    if (outer_tuple_) {
+      joined_tuple.set_left(child_tuple);
+      joined_tuple.set_right(outer_tuple_);
+      child_tuple = &joined_tuple;
     }
 
     // 计算需要做聚合的值

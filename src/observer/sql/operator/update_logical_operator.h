@@ -15,7 +15,7 @@ class UpdateLogicalOperator : public LogicalOperator
 {
 public:
   // 旧构造函数：单字段更新（向后兼容）
-  UpdateLogicalOperator(Table *table, const FieldMeta *field, Value value)
+  UpdateLogicalOperator(Table *table, const FieldMeta *field, unique_ptr<Expression> value)
       : table_(table)
   {
     UpdateFieldInfo info;
@@ -25,7 +25,7 @@ public:
   }
 
   // 新构造函数：多字段更新
-  UpdateLogicalOperator(Table *table, std::vector<UpdateFieldInfo> fields)
+  UpdateLogicalOperator(Table *table, std::vector<UpdateFieldInfo> &&fields)
       : table_(table), update_fields_(std::move(fields))
   {}
 
@@ -34,19 +34,8 @@ public:
   Table *table() const { return table_; }
   
   // 获取所有更新字段
-  const std::vector<UpdateFieldInfo> &update_fields() const { return update_fields_; }
+  std::vector<UpdateFieldInfo> &update_fields() { return update_fields_; }
   int update_field_count() const { return static_cast<int>(update_fields_.size()); }
-  
-  // 向后兼容接口
-  const FieldMeta *updated_field() const 
-  { 
-    return update_fields_.empty() ? nullptr : update_fields_[0].field;
-  }
-  const Value &new_value() const 
-  { 
-    static Value empty_value;
-    return update_fields_.empty() ? empty_value : update_fields_[0].value;
-  }
 
 private:
   Table *table_;

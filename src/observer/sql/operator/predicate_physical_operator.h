@@ -34,6 +34,7 @@ public:
   OpType               get_op_type() const override { return OpType::FILTER; }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple* outer_tuple) override;
   RC next() override;
   RC close() override;
 
@@ -43,4 +44,5 @@ public:
 
 private:
   unique_ptr<Expression> expression_;
+  Tuple *outer_tuple_ = nullptr;
 };

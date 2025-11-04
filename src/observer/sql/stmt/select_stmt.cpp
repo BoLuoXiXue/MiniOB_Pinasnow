@@ -45,13 +45,6 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
 
   // 绑定上下文，用于在表达式绑定过程中存储和查找表信息，帮助将未绑定的字段名解析为具体的表字段。
   BinderContext binder_context;
-  if (outer_context != nullptr) {
-    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
-    // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
-    for (Table *table : outer_context->query_tables()) {
-      binder_context.add_table(table);
-    }
-  }
 
   // collect tables in `from` statement
   vector<Table *>                tables;
@@ -84,6 +77,17 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
     
     tables.push_back(table);
     table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
+  }
+
+  if (outer_context != nullptr) {
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
+    for (Table *table : outer_context->query_tables()) {
+      binder_context.add_table(table);
+    }
+    for(const auto &entry : outer_context->table_alias_map()) {
+      binder_context.add_table_alias(entry.second, entry.first);
+    }
   }
 
   // collect query fields in `select` statement

@@ -57,6 +57,12 @@ public:
    */
   RC flush();
 
+  /**
+   * @brief 清空缓冲区
+   * @details 直接丢弃缓冲区中的所有数据,不写入文件/socket
+   */
+  RC clear();
+
 private:
   /**
    * @brief 刷新缓存

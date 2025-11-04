@@ -638,15 +638,61 @@ RC LogicalPlanGenerator::create_group_by_plan(SelectStmt *select_stmt, unique_pt
   return RC::SUCCESS;
 }
 
+RC LogicalPlanGenerator::create_subquery_operators_for_update(UpdateStmt *update_stmt)
+{
+  if (nullptr == update_stmt) {
+    return RC::SUCCESS;
+  }
+
+  std::vector<UpdateFieldInfo> &update_fields = update_stmt->update_fields();
+  
+  // 遍历每个更新字段的表达式，查找并处理子查询
+  for (UpdateFieldInfo &field_info : update_fields) {
+    Expression *expr = field_info.value.get();
+    if (nullptr != expr && expr->type() == ExprType::SUBQUERY) {
+      SubQueryExpr *subquery_expr = static_cast<SubQueryExpr *>(expr);
+      SelectStmt   *select_stmt   = subquery_expr->select_stmt();
+
+      if (nullptr == select_stmt) {
+        LOG_WARN("subquery expression has no select statement in update expression");
+        return RC::INTERNAL;
+      }
+
+      // 为子查询创建逻辑算子
+      unique_ptr<LogicalOperator> subquery_logical_oper;
+      RC                          rc = create_plan(select_stmt, subquery_logical_oper);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to create logical operator for subquery in update expression. rc=%s", strrc(rc));
+        return rc;
+      }
+
+      // 设置子查询的逻辑算子
+      subquery_expr->set_logical_operator(std::move(subquery_logical_oper));
+
+      LOG_INFO("successfully created logical operator for subquery in update expression");
+    }
+  }
+
+  return RC::SUCCESS;
+}
+
 RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   RC rc = RC::SUCCESS;
+
   Table *table = update_stmt->table();
   
-  // 1. 创建 TableGet 算子以扫描表
+  // 1. 为 UPDATE SET 表达式中的子查询创建逻辑算子
+  rc = create_subquery_operators_for_update(update_stmt);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to create subquery operators for update. rc=%s", strrc(rc));
+    return rc;
+  }
+  
+  // 2. 创建 TableGet 算子以扫描表
   unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
 
-  // 2. 如果有 WHERE 条件，创建 Predicate 算子
+  // 3. 如果有 WHERE 条件，创建 Predicate 算子
   unique_ptr<LogicalOperator> predicate_oper;
   FilterStmt *filter_stmt = update_stmt->filter_stmt();
   rc = create_plan(filter_stmt, predicate_oper);
@@ -654,9 +700,9 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
     return rc;
   }
 
-  // 3. 创建 Update 算子，传递所有待更新的字段列表
+  // 4. 创建 Update 算子，传递所有待更新的字段列表
   unique_ptr<LogicalOperator> update_op(
-    new UpdateLogicalOperator(table, update_stmt->update_fields())
+    new UpdateLogicalOperator(table, std::move(update_stmt->update_fields()))
   );
   
   if (predicate_oper) {

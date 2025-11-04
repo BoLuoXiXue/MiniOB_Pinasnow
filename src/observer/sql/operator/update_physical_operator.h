@@ -15,10 +15,10 @@ class UpdatePhysicalOperator : public PhysicalOperator
 {
 public:
   // 旧构造函数：单字段更新（保留向后兼容）
-  UpdatePhysicalOperator(Table *table, const FieldMeta *field, Value value);
+  UpdatePhysicalOperator(Table *table, const FieldMeta *field, unique_ptr<Expression> value);
   
-  // 新构造函数：多字段更新
-  UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> fields);
+  // 新构造函数：多字段更新（深拷贝）
+  UpdatePhysicalOperator(Table *table, std::vector<UpdateFieldInfo> &&fields);
   
   ~UpdatePhysicalOperator() = default;
 

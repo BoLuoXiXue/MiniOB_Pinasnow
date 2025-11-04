@@ -20,6 +20,14 @@ using namespace std;
 
 RC TableScanPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC TableScanPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
+  // 保存外部 tuple
+  outer_tuple_ = outer_tuple;
+
   // 设置记录扫描器
   RC rc = table_->get_record_scanner(record_scanner_, trx, mode_);
   if (rc == RC::SUCCESS) {
@@ -87,8 +95,18 @@ RC TableScanPhysicalOperator::filter(RowTuple &tuple, bool &result)
 {
   RC    rc = RC::SUCCESS;
   Value value;
+  
+  // 如果有外部 tuple，组合成 JoinedTuple 传给表达式
+  Tuple *eval_tuple = &tuple;
+  JoinedTuple joined_tuple;
+  if (outer_tuple_) {
+    joined_tuple.set_left(&tuple);
+    joined_tuple.set_right(outer_tuple_);
+    eval_tuple = &joined_tuple;
+  }
+
   for (unique_ptr<Expression> &expr : predicates_) {
-    rc = expr->get_value(tuple, value);
+    rc = expr->get_value(*eval_tuple, value);
     if (rc != RC::SUCCESS) {
       return rc;
     }

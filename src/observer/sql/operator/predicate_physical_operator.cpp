@@ -25,12 +25,17 @@ PredicatePhysicalOperator::PredicatePhysicalOperator(std::unique_ptr<Expression>
 
 RC PredicatePhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC PredicatePhysicalOperator::open(Trx *trx, Tuple* outer_tuple)
+{
   if (children_.size() != 1) {
     LOG_WARN("predicate operator must has one child");
     return RC::INTERNAL;
   }
-
-  return children_[0]->open(trx);
+  outer_tuple_ = outer_tuple;
+  return children_[0]->open(trx, outer_tuple);
 }
 
 RC PredicatePhysicalOperator::next()
@@ -44,6 +49,14 @@ RC PredicatePhysicalOperator::next()
       rc = RC::INTERNAL;
       LOG_WARN("failed to get tuple from operator");
       break;
+    }
+
+    // JoinedTuple 仅包含左右两个指针，适合在此处使用，用于连接外部tuple和当前tuple，在子查询中传递给表达式计算
+    JoinedTuple joined_tuple;
+    if(outer_tuple_) {
+      joined_tuple.set_left(tuple);
+      joined_tuple.set_right(outer_tuple_);
+      tuple = &joined_tuple;
     }
 
     Value value;

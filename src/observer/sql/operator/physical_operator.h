@@ -81,6 +81,7 @@ public:
   virtual PhysicalOperatorType type() const = 0;
 
   virtual RC open(Trx *trx) = 0;
+  virtual RC open(Trx *trx, Tuple *outer_tuple){ return RC::UNIMPLEMENTED; };
   virtual RC next() { return RC::UNIMPLEMENTED; }
   virtual RC next(Chunk &chunk) { return RC::UNIMPLEMENTED; }
   virtual RC close() = 0;

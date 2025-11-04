@@ -96,8 +96,16 @@ public:
    * @param new_record [out] 生成的新记录
    */
   RC build_updated_record(const Record &old_record,
-                            const std::vector<UpdateFieldInfo> &fields,
+                          const std::vector<std::pair<const FieldMeta*, Value>> &field_values,
                             Record &new_record);
+
+  /**
+   * @brief 设置记录中某个字段的值，功能和 set_filed 函数相同，只是用了 set_value_to_record 来将值写入记录并处理 LOB 字段
+   * @param record 要修改的记录
+   * @param field 字段元数据
+   * @param value 新值
+   */
+  RC set_field_value_to_record(Record &record, const FieldMeta *field, const Value &value);
   // -------------------- [END 低耦合修复 缺陷 2a] --------------------
 
   /**

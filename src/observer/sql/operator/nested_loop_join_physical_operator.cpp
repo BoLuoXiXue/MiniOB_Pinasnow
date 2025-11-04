@@ -18,10 +18,18 @@ NestedLoopJoinPhysicalOperator::NestedLoopJoinPhysicalOperator() {}
 
 RC NestedLoopJoinPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC NestedLoopJoinPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
   if (children_.size() != 2) {
     LOG_WARN("nlj operator should have 2 children");
     return RC::INTERNAL;
   }
+
+  // 保存外部 tuple
+  outer_tuple_ = outer_tuple;
 
   RC rc         = RC::SUCCESS;
   left_         = children_[0].get();
@@ -29,7 +37,7 @@ RC NestedLoopJoinPhysicalOperator::open(Trx *trx)
   right_closed_ = true;
   round_done_   = true;
 
-  rc   = left_->open(trx);
+  rc   = left_->open(trx, outer_tuple);
   trx_ = trx;
   return rc;
 }
@@ -164,9 +172,19 @@ RC NestedLoopJoinPhysicalOperator::filter(bool &result)
     return rc;
   }
 
+  // 如果有外部 tuple，需要组合成三元组 (left, right, outer)
+  // 可以将 joined_tuple_ 作为左侧，outer_tuple_ 作为右侧，构造新的 JoinedTuple
+  Tuple *eval_tuple = &joined_tuple_;
+  JoinedTuple outer_joined_tuple;
+  if (outer_tuple_) {
+    outer_joined_tuple.set_left(&joined_tuple_);
+    outer_joined_tuple.set_right(outer_tuple_);
+    eval_tuple = &outer_joined_tuple;
+  }
+
   // 对所有连接条件进行 AND 运算
   for (unique_ptr<Expression> &expr : predicates_) {
-    rc = expr->get_value(joined_tuple_, value);
+    rc = expr->get_value(*eval_tuple, value);
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to get value from expression. rc=%s", strrc(rc));
       return rc;

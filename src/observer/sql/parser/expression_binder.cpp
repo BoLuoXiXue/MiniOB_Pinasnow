@@ -513,7 +513,7 @@ RC ExpressionBinder::bind_subquery_expression(
 
   // 3. 创建子查询的 SelectStmt
   Stmt *sub_stmt = nullptr;
-  RC    rc       = SelectStmt::create(context_.get_db(), parsed_node->selection, sub_stmt);
+  RC    rc       = SelectStmt::create(context_.get_db(), parsed_node->selection, sub_stmt, &context_);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to create select statement for subquery. rc=%s", strrc(rc));
     return rc;

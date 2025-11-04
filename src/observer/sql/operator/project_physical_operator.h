@@ -38,6 +38,7 @@ public:
   }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple *outer_tuple) override;
   RC next() override;
   RC close() override;
 
@@ -50,10 +51,12 @@ public:
 
   void set_ever_had_child(bool had_child) { ever_had_child_ = had_child; }
   bool ever_had_child() const { return ever_had_child_; }
+  vector<unique_ptr<Expression>> &expressions() { return expressions_; }
 
 private:
   vector<unique_ptr<Expression>>          expressions_;
   ExpressionTuple<unique_ptr<Expression>> tuple_;
   bool nexted = false; // 记录 next 函数是否被调用过
   bool ever_had_child_ = false;  // 记录是否曾经有子算子，若有则是正常的投影算子，若没有则是无表 select 场景
+  unique_ptr<JoinedTuple> joined_tuple_ = nullptr; // 用于连接外部 tuple 和当前 tuple，在子查询中传递给表达式计算
 };

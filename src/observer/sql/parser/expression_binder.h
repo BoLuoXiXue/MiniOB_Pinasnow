@@ -23,15 +23,18 @@ public:
   virtual ~BinderContext() = default;
 
   void add_table(Table *table) { query_tables_.push_back(table); }
-  RC add_table_alias(const string &table_name, const string &alias_name)
+  RC add_table_alias(const string &table_name, const string &alias_name, bool is_subquery = false)
   {
     if(alias_name.empty()) {
       // 空别名不处理
       return RC::SUCCESS;
     }
     if(table_alias_map_.count(alias_name) > 0) {
-      // 已存在该别名，说明有重复别名，报错
-      return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+      // 已存在该别名，说明有重复别名，若不是子查询则报错，若是子查询，则使用子查询别名，不使用外层别名，返回成功
+      if(!is_subquery)
+        return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+      else
+        return RC::SUCCESS;
     }
     table_alias_map_[alias_name] = table_name;
     return RC::SUCCESS;
@@ -43,6 +46,7 @@ public:
   void set_db(Db *db) { db_ = db; }
   Db *get_db() const { return db_; }
   const vector<Table *> &query_tables() const { return query_tables_; }
+  const unordered_map<string, string> &table_alias_map() const { return table_alias_map_; }
 
 private:
   vector<Table *> query_tables_;

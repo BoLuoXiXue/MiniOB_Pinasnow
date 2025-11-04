@@ -60,6 +60,7 @@ public:
   }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple *outer_tuple) override;
   RC next() override;
   RC close() override;
 
@@ -80,4 +81,5 @@ private:
   Record                         current_record_;
   RowTuple                       tuple_;
   vector<unique_ptr<Expression>> predicates_;  // TODO chang predicate to table tuple filter
+  Tuple                         *outer_tuple_ = nullptr;  ///< 外部 tuple，用于子查询场景
 };

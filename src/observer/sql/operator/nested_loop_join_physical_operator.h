@@ -39,6 +39,7 @@ public:
   }
 
   RC     open(Trx *trx) override;
+  RC     open(Trx *trx, Tuple *outer_tuple) override;
   RC     next() override;
   RC     close() override;
   Tuple *current_tuple() override;
@@ -74,4 +75,5 @@ private:
 
   //! 连接条件表达式列表
   vector<unique_ptr<Expression>> predicates_;
+  Tuple                         *outer_tuple_ = nullptr;  ///< 外部 tuple，用于子查询场景
 };

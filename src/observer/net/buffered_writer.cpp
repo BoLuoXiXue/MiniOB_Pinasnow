@@ -93,6 +93,16 @@ RC BufferedWriter::flush()
   return rc;
 }
 
+RC BufferedWriter::clear()
+{
+  if (fd_ < 0) {
+    return RC::INVALID_ARGUMENT;
+  }
+
+  buffer_.clear();
+  return RC::SUCCESS;
+}
+
 RC BufferedWriter::flush_internal(int32_t size)
 {
   if (fd_ < 0) {

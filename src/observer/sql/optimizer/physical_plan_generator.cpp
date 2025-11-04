@@ -258,6 +258,23 @@ RC PhysicalPlanGenerator::create_plan(PredicateLogicalOperator &pred_oper, uniqu
         }
       }
     }
+    // 需要注意如果 conjunction 表达式只有一个子表达式，那么会被优化替换为该子表达式，所以这里需要有 COMPARISON 的判断
+  } else if(predicate_expr->type() == ExprType::COMPARISON) {
+    ComparisonExpr *comp_expr = static_cast<ComparisonExpr *>(predicate_expr);
+
+    // 处理左表达式
+    rc = create_subquery_physical_operator(comp_expr->left().get(), session);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create physical operator for left subquery in comparison. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // 处理右表达式
+    rc = create_subquery_physical_operator(comp_expr->right().get(), session);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create physical operator for right subquery in comparison. rc=%s", strrc(rc));
+      return rc;
+    }
   }
 
   unique_ptr<Expression> expression = std::move(expressions.front());
@@ -335,7 +352,19 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique
 {
   RC rc = RC::SUCCESS;
 
-  // 递归地为其子算子创建物理计划
+  // 1. 为 UPDATE SET 表达式中的子查询创建物理算子
+  std::vector<UpdateFieldInfo> &update_fields = update_oper.update_fields();
+  for (UpdateFieldInfo &field_info : update_fields) {
+    if (field_info.value) {
+      rc = create_subquery_physical_operator(field_info.value.get(), session);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to create physical operator for subquery in update expression. rc=%s", strrc(rc));
+        return rc;
+      }
+    }
+  }
+
+  // 2. 递归地为其子算子创建物理计划
   vector<unique_ptr<LogicalOperator>> &child_opers = update_oper.children();
   unique_ptr<PhysicalOperator>         child_physical_oper;
   if (child_opers.size() != 1) {
@@ -349,8 +378,8 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &update_oper, unique
       return rc;
     }
   }
-  // 创建 UpdatePhysicalOperator，使用新的多字段构造函数
-  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(update_oper.table(), update_oper.update_fields());
+  // 3. 创建 UpdatePhysicalOperator，使用新的多字段构造函数
+  auto update_phy_oper = make_unique<UpdatePhysicalOperator>(update_oper.table(), std::move(update_oper.update_fields()));
   // 将子物理计划设置为其子节点
   if(child_physical_oper) {
     update_phy_oper->add_child(std::move(child_physical_oper));

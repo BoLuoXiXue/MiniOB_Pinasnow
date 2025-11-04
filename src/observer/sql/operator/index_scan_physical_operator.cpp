@@ -34,9 +34,17 @@ IndexScanPhysicalOperator::IndexScanPhysicalOperator(Table *table, Index *index,
 
 RC IndexScanPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC IndexScanPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
   if (nullptr == table_ || nullptr == index_) {
     return RC::INTERNAL;
   }
+
+  // 保存外部 tuple
+  outer_tuple_ = outer_tuple;
 
   // 向扫描器传入创建算子时获得的左右边界值
   IndexScanner *index_scanner = index_->create_scanner(left_value_.data(),
@@ -124,8 +132,18 @@ RC IndexScanPhysicalOperator::filter(RowTuple &tuple, bool &result)
 {
   RC    rc = RC::SUCCESS;
   Value value;
+
+  // 如果有外部 tuple，组合成 JoinedTuple 传给表达式
+  Tuple *eval_tuple = &tuple;
+  JoinedTuple joined_tuple;
+  if (outer_tuple_) {
+    joined_tuple.set_left(&tuple);
+    joined_tuple.set_right(outer_tuple_);
+    eval_tuple = &joined_tuple;
+  }
+
   for (unique_ptr<Expression> &expr : predicates_) {
-    rc = expr->get_value(tuple, value);
+    rc = expr->get_value(*eval_tuple, value);
     if (rc != RC::SUCCESS) {
       return rc;
     }

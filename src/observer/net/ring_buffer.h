@@ -85,6 +85,11 @@ public:
    */
   int32_t size() const { return data_size_; }
 
+  /**
+   * @brief 清空缓冲区,不写入数据
+   */
+  void clear();
+
 private:
   int32_t read_pos() const { return (write_pos_ - this->size() + capacity()) % capacity(); }
 

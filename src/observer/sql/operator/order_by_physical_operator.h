@@ -12,7 +12,7 @@
 class OrderByPhysicalOperator : public PhysicalOperator
 {
 public:
-// 内存限制的 tuple 数量，默认为 8192 个，不超过 8MB
+  // 内存限制的 tuple 数量，默认为 8192 个，不超过 8MB
   OrderByPhysicalOperator(vector<OrderByNode> &&order_by_nodes, size_t memory_limit_tuples = 8192);
   virtual ~OrderByPhysicalOperator();
 
@@ -20,6 +20,7 @@ public:
   OpType               get_op_type() const override { return OpType::ORDERBY; }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple *outer_tuple) override;
   RC next() override;
   RC close() override;
 

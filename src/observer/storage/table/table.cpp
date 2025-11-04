@@ -452,8 +452,8 @@ RC Table::drop_physical_files()
 
 // 实现新的 LOB 感知翻译函数
 RC Table::build_updated_record(const Record &old_record,
-                                 const std::vector<UpdateFieldInfo> &fields,
-                                 Record &new_record)
+                                            const std::vector<std::pair<const FieldMeta*, Value>> &field_values,
+                                            Record &new_record)
 {
   RC rc = RC::SUCCESS;
   
@@ -470,13 +470,10 @@ RC Table::build_updated_record(const Record &old_record,
   common::Bitmap null_bitmap(new_record.data(), user_field_num);
 
   // 3. 遍历需要更新的字段
-  for (const auto& field_info : fields) {
-    const FieldMeta* field = field_info.field;
-    const Value& value = field_info.value;
+  for (const auto& field_value_pair : field_values) {
+    const FieldMeta* field = field_value_pair.first;
+    const Value& value = field_value_pair.second;
 
-    // 3. [复用] 调用已有的、LOB 感知的 `set_value_to_record`
-    //    这个函数知道如何处理 TEXTS (调用 LOB Handler)
-    //    和所有其他类型 (调用 memcpy)。
     // 4. 处理 NULL 值
     if (value.is_null()) {
       // 4.1 检查字段是否允许为空
@@ -524,4 +521,43 @@ RC Table::build_updated_record(const Record &old_record,
   }
 
   return RC::SUCCESS;
+}
+
+// 相当与之前的 set_field 函数，只是使用 set_value_to_record 来将值写入记录，处理 LOB 字段
+RC Table::set_field_value_to_record(Record &record, const FieldMeta *field, const Value &value)
+{
+  RC rc = RC::SUCCESS;
+  
+  // 获取用户字段数量并初始化空值位图
+  int            user_field_num = table_meta_.field_num() - table_meta_.sys_field_num();
+  common::Bitmap null_bitmap(record.data(), user_field_num);
+
+  // 处理 NULL 值
+  if (value.is_null()) {
+    if (!field->nullable()) {
+      LOG_WARN("Field %s cannot be NULL", field->name());
+      return RC::INVALID_ARGUMENT;
+    }
+
+    // 2.2 设置空值位图对应位为1(表示该字段为NULL)
+    // 这是通过 field_id 来定位空值位图中的位，因为 field_id 从 0 开始标识用户字段，系统隐藏列的 field_id 为负数
+    null_bitmap.set_bit(field->field_id());
+    // 2.3 清空字段数据区域(可选,保持数据清洁)
+    //  使用最小值填充字段数据区域
+    Value min_value;
+    Value::get_min_value(field->type(), min_value, field->len());
+    rc = set_value_to_record(record.data(), min_value, field);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to set min value to record. table name:%s, field name:%s",
+          table_meta_.name(), field->name());
+      return rc;
+    }
+  }
+  // 处理非 NULL 值
+  else {
+      null_bitmap.clear_bit(field->field_id());
+      rc = set_value_to_record(record.data(), value, field);
+  }
+
+  return rc;
 }

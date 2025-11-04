@@ -632,23 +632,21 @@ update_stmt:      /*  update 语句的语法解析树*/
     }
     ;
 update_set_list:
-    ID EQ value
+    ID EQ expression
     {
       $$ = new vector<UpdateFieldValue>;
       UpdateFieldValue field_value;
       field_value.attribute_name = $1;
-      field_value.value = *$3;
-      $$->emplace_back(field_value);
-      delete $3;
+      field_value.value = unique_ptr<Expression>($3);
+      $$->emplace_back(std::move(field_value));
     }
-    | update_set_list COMMA ID EQ value
+    | update_set_list COMMA ID EQ expression
     {
       $$ = $1;
       UpdateFieldValue field_value;
       field_value.attribute_name = $3;
-      field_value.value = *$5;
-      $$->emplace_back(field_value);
-      delete $5;
+      field_value.value = unique_ptr<Expression>($5);
+      $$->emplace_back(std::move(field_value));
     }
     ;
 select_stmt:        /* select 语句的语法解析树, 支持 UNION */
@@ -1190,7 +1188,7 @@ int sql_parse(const char *s, ParsedSqlResult *sql_result) {
   scan_string(s, scanner);
   // 传入 yyparse 的参数在所有动作代码块中均可访问，s 即 sql_string 
   int result = yyparse(s, sql_result, scanner);
-
+  // 释放所有通过 common::substr 分配的字符串内存，包括解析过程中用到的 ID、SSS 等
   for (char *ptr : allocated_strings) {
     free(ptr);
   }

@@ -262,6 +262,16 @@ RC PlainCommunicator::write_result_internal(SessionEvent *event, bool &need_disc
   }
 
   if (OB_FAIL(rc)) {
+    // 对于子查询运行过程中才能感知到的错误，不应该导致整个连接断开
+    if(rc == RC::SUBQUERY_ILLEGAL){
+      need_disconnect = false;
+      LOG_WARN("subquery illegal");
+      rc = sql_result->close();
+      writer_->clear(); // 清空缓冲区,不写入数据
+      const char * fail_msg = "FAILURE\n";
+      writer_->writen(fail_msg, strlen(fail_msg)); // 发送 failure 消息
+      return RC::SUCCESS;
+    }
     return rc;
   }
 

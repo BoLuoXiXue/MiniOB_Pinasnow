@@ -104,3 +104,10 @@ RC RingBuffer::write(const char *data, int32_t size, int32_t &write_size)
 
   return rc;
 }
+
+// 清空缓冲区,不写入数据，用于子查询发生错误时正确输出信息
+void RingBuffer::clear()
+{
+  data_size_ = 0;
+  write_pos_ = 0;
+}

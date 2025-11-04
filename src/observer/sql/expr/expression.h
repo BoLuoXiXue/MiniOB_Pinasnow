@@ -634,6 +634,7 @@ private:
 class SelectStmt;
 class LogicalOperator;
 class PhysicalOperator;
+class ValueListTuple;
 
 /**
  * @brief 子查询表达式（表达式绑定阶段创建）
@@ -653,82 +654,57 @@ public:
 
   ExprType type() const override { return ExprType::SUBQUERY; }
   AttrType value_type() const override;
+  // ==================== 成员访问接口 ====================
+
+  SelectStmt *select_stmt() const { return select_stmt_.get(); }
+
+  void set_select_stmt(unique_ptr<SelectStmt> stmt);
+
+  LogicalOperator *logical_operator() const { return logical_operator_.get(); }
+
+  void set_logical_operator(unique_ptr<LogicalOperator> oper);
+
+  PhysicalOperator *physical_operator() const { return physical_operator_.get(); }
+
+  void set_physical_operator(unique_ptr<PhysicalOperator> oper);
+
+  // ==================== 子查询特性 ====================
+  /**
+   * @brief 获取子查询返回的列数
+   * @details 用于验证 IN/NOT IN 子查询只能返回一列
+   */
+  RC column_count(int &count) const;
 
   /**
-   * @brief 获取子查询的值
-   * @details 执行子查询的物理算子，获取结果
+   * @brief 获取子查询的单个值（用于标量子查询和比较运算）
+   * @details 执行子查询的物理算子，获取结果，确保结果只有一行一列
    */
   RC get_value(const Tuple &tuple, Value &value) const override;
 
   /**
    * @brief 尝试在没有 tuple 的情况下获取子查询的值
-   * @details 对于不相关子查询，可以在绑定阶段预先执行
+   * @details 用于 update 中的子查询，这时子查询不可能是关联子查询
    */
   RC try_get_value(Value &value) const override;
 
-  // ==================== 成员访问接口 ====================
+  /**
+   * @brief 获取子查询的所有结果作为 Tuple（用于 IN/NOT IN）
+   * @details 执行子查询并将所有结果封装到 ValueListTuple 中
+   */
+  RC get_tuple(const Tuple &outer_tuple, unique_ptr<ValueListTuple> &result_tuple) const;
 
   /**
-   * @brief 获取子查询的 SelectStmt
+   * @brief 检查子查询是否存在结果（用于 EXISTS/NOT EXISTS）
+   * @details 执行子查询并检查是否至少有一行结果
    */
-  SelectStmt *select_stmt() const { return select_stmt_.get(); }
+  RC check_exists(const Tuple &outer_tuple, bool &exists) const;
 
+private:
   /**
-   * @brief 设置子查询的 SelectStmt
-   * @details 在表达式绑定阶段调用
+   * @brief 执行子查询物理算子
+   * @param outer_tuple 外层 tuple（用于关联子查询）
    */
-  void set_select_stmt(unique_ptr<SelectStmt> stmt);
-
-  /**
-   * @brief 获取子查询的逻辑算子
-   */
-  LogicalOperator *logical_operator() const { return logical_operator_.get(); }
-
-  /**
-   * @brief 设置子查询的逻辑算子
-   * @details 在逻辑计划生成阶段调用
-   */
-  void set_logical_operator(unique_ptr<LogicalOperator> oper);
-
-  /**
-   * @brief 获取子查询的物理算子
-   */
-  PhysicalOperator *physical_operator() const { return physical_operator_.get(); }
-
-  /**
-   * @brief 设置子查询的物理算子
-   * @details 在物理计划生成阶段调用
-   */
-  void set_physical_operator(unique_ptr<PhysicalOperator> oper);
-
-  // ==================== 子查询特性 ====================
-
-  /**
-   * @brief 判断是否为关联子查询
-   * @details 关联子查询引用了外层查询的字段
-   */
-  // bool is_correlated() const { return is_correlated_; }
-
-  /**
-   * @brief 设置是否为关联子查询
-   */
-  // void set_correlated(bool correlated) { is_correlated_ = correlated; }
-
-  /**
-   * @brief 设置外层查询的 Tuple（用于关联子查询）
-   */
-  void set_outer_tuple(const Tuple *tuple) { outer_tuple_ = tuple; }
-
-  /**
-   * @brief 获取外层查询的 Tuple
-   */
-  const Tuple *outer_tuple() const { return outer_tuple_; }
-
-  /**
-   * @brief 获取子查询返回的列数
-   * @details 用于验证 IN/NOT IN 子查询只能返回一列
-   */
-  int column_count() const;
+  RC execute_subquery(const Tuple *outer_tuple) const;
 
 private:
   unique_ptr<SelectStmt>       select_stmt_;        ///< 绑定后的 SELECT 语句
@@ -737,5 +713,5 @@ private:
 
   // 不用区分是否是关联子查询
   // bool         is_correlated_ = false;    ///< 是否为关联子查询
-  const Tuple *outer_tuple_   = nullptr;  ///< 外层查询的当前 Tuple（用于关联子查询）
+  // const Tuple *outer_tuple_   = nullptr;  ///< 外层查询的当前 Tuple（用于关联子查询）
 };

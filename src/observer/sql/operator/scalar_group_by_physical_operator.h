@@ -30,6 +30,7 @@ public:
   OpType               get_op_type() const override { return OpType::SCALARGROUPBY; }
 
   RC open(Trx *trx) override;
+  RC open(Trx *trx, Tuple *outer_tuple) override;
   RC next() override;
   RC close() override;
 
@@ -38,4 +39,5 @@ public:
 private:
   unique_ptr<GroupValueType> group_value_;
   bool                       emitted_ = false;  /// 标识是否已经输出过
+  Tuple                     *outer_tuple_ = nullptr; /// 外部 tuple，用于子查询场景
 };

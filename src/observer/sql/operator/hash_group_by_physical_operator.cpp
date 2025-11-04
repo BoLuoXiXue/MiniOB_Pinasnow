@@ -28,11 +28,19 @@ HashGroupByPhysicalOperator::HashGroupByPhysicalOperator(
 
 RC HashGroupByPhysicalOperator::open(Trx *trx)
 {
+  return open(trx, nullptr);
+}
+
+RC HashGroupByPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
+{
   ASSERT(children_.size() == 1, "group by operator only support one child, but got %d", children_.size());
+
+  // 保存外部 tuple
+  outer_tuple_ = outer_tuple;
 
   // 首先打开子算子
   PhysicalOperator &child = *children_[0];
-  RC                rc    = child.open(trx);
+  RC                rc    = child.open(trx, outer_tuple);
   if (OB_FAIL(rc)) {
     LOG_INFO("failed to open child operator. rc=%s", strrc(rc));
     return rc;
@@ -51,8 +59,17 @@ RC HashGroupByPhysicalOperator::open(Trx *trx)
       return RC::INTERNAL;
     }
 
+    // 如果有外部 tuple，组合成 JoinedTuple
+    JoinedTuple joined_tuple;
+    if (outer_tuple_) {
+      joined_tuple.set_left(child_tuple);
+      joined_tuple.set_right(outer_tuple_);
+      child_tuple = &joined_tuple;
+    }
+
     // 找到对应的group
     GroupType *found_group = nullptr;
+    // 传递引用而非指针，避免通过指针访问栈外变量，出现错误
     rc                     = find_group(*child_tuple, found_group);
     if (OB_FAIL(rc)) {
       LOG_WARN("failed to find group. rc=%s", strrc(rc));

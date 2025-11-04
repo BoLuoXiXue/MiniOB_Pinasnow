@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/select_stmt.h"
 #include "sql/operator/logical_operator.h"
 #include "sql/operator/physical_operator.h"
+#include "sql/operator/project_physical_operator.h"
+#include "sql/operator/project_logical_operator.h"
 
 using namespace std;
 
@@ -260,10 +262,99 @@ RC ComparisonExpr::try_get_value(Value &cell) const
 
 RC ComparisonExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  RC rc = RC::SUCCESS;
+
+  // 处理 EXISTS/NOT EXISTS
+  if (comp_ == EXISTS_OP || comp_ == NOT_EXISTS_OP) {
+    if (right_->type() != ExprType::SUBQUERY) {
+      LOG_WARN("EXISTS/NOT EXISTS requires subquery on the right");
+      return RC::INTERNAL;
+    }
+
+    SubQueryExpr *subquery_expr = static_cast<SubQueryExpr *>(right_.get());
+    bool          exists        = false;
+    rc                          = subquery_expr->check_exists(tuple, exists);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to check exists in subquery. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // NOT EXISTS 取反
+    if (comp_ == NOT_EXISTS_OP) {
+      exists = !exists;
+    }
+
+    value.set_boolean(exists);
+    return RC::SUCCESS;
+  }
+
+  // 处理 IN/NOT IN
+  if (comp_ == IN_OP || comp_ == NOT_IN_OP) {
+    Value left_value;
+    rc = left_->get_value(tuple, left_value);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to get value of left expression. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    // 右侧必须是子查询
+    if (right_->type() != ExprType::SUBQUERY) {
+      LOG_WARN("IN/NOT IN requires subquery on the right");
+      return RC::INTERNAL;
+    }
+
+    SubQueryExpr              *subquery_expr = static_cast<SubQueryExpr *>(right_.get());
+    unique_ptr<ValueListTuple> result_tuple;
+    rc = subquery_expr->get_tuple(tuple, result_tuple);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+
+    // 检查左值是否在子查询结果中
+    bool found      = false;
+    bool is_null_found = false;
+    int  cell_count = result_tuple->cell_num();
+
+    for (int i = 0; i < cell_count; ++i) {
+      Value cell;
+      rc = result_tuple->cell_at(i, cell);
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+
+      // NOT IN 情况遇到 NULL 值直接返回 false
+      if (cell.is_null() && comp_ == NOT_IN_OP) {
+        is_null_found = true;
+        break;
+      }
+
+      // 比较值
+      if (left_value.compare(cell) == 0) {
+        found = true;
+        break;
+      }
+    }
+
+    // 处理 NOT IN 的结果
+    if (comp_ == NOT_IN_OP) {
+      // 如果子查询中有 NULL 值，结果为 false
+      if (is_null_found) {
+        value.set_boolean(false);
+        return RC::SUCCESS;
+      }
+      // 否则取反
+      found = !found;
+    }
+
+    value.set_boolean(found);
+    return RC::SUCCESS;
+  }
+
+  // 处理标量子查询比较
   Value left_value;
   Value right_value;
 
-  RC rc = left_->get_value(tuple, left_value);
+  rc = left_->get_value(tuple, left_value);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to get value of left expression. rc=%s", strrc(rc));
     return rc;
@@ -1017,11 +1108,11 @@ string FunctionExpr::format_date_string(const string &date_str, const string &fo
           result += std::to_string(day);
           break;
         case 'D':  // 日期（1-31）
-          if(day % 10 == 1 && day != 11){
+          if (day % 10 == 1 && day != 11) {
             result += std::to_string(day) + "st";
-          } else if(day % 10 == 2 && day != 12){
+          } else if (day % 10 == 2 && day != 12) {
             result += std::to_string(day) + "nd";
-          } else if(day % 10 == 3 && day != 13){
+          } else if (day % 10 == 3 && day != 13) {
             result += std::to_string(day) + "rd";
           } else {
             result += std::to_string(day) + "th";
@@ -1068,73 +1159,335 @@ unique_ptr<Expression> UnboundSubQueryExpr::copy() const
 ////////////////////////////////////////////////////////////////////////////////
 // SubQueryExpr Implementation
 
+// ...existing code...
+
+////////////////////////////////////////////////////////////////////////////////
+// SubQueryExpr Implementation
+
 SubQueryExpr::SubQueryExpr(SelectStmt *select_stmt)
-    : select_stmt_(select_stmt), logical_operator_(nullptr), physical_operator_(nullptr), outer_tuple_(nullptr)
+    : select_stmt_(select_stmt), logical_operator_(nullptr), physical_operator_(nullptr)
 {}
 
 SubQueryExpr::~SubQueryExpr() = default;
 
 unique_ptr<Expression> SubQueryExpr::copy() const
 {
-  // 子查询表达式的复制比较复杂，因为它包含 SelectStmt、LogicalOperator 和 PhysicalOperator
-  // 在当前实现中，我们不支持子查询表达式的深拷贝
+  // 子查询表达式的复制比较复杂，暂不支持
   LOG_WARN("SubQueryExpr copy is not fully implemented");
-
-  // 如果需要实现，需要递归复制 SelectStmt、LogicalOperator 和 PhysicalOperator
-  // 这里先返回 nullptr，表示不支持
   return nullptr;
 }
 
 AttrType SubQueryExpr::value_type() const
 {
-  if (nullptr == select_stmt_) {
-    return AttrType::UNDEFINED;
+  // 1. 优先从物理算子获取类型信息
+  if (nullptr != physical_operator_) {
+    if (physical_operator_->type() == PhysicalOperatorType::PROJECT) {
+      ProjectPhysicalOperator *project_oper = static_cast<ProjectPhysicalOperator *>(physical_operator_.get());
+      const vector<unique_ptr<Expression>> &projections = project_oper->expressions();
+
+      if (!projections.empty()) {
+        return projections[0]->value_type();
+      } else {
+        LOG_WARN("project physical operator has no projections");
+        ASSERT(false, "project physical operator has no projections");
+      }
+    } else {
+      LOG_WARN("unsupported physical operator type for subquery expression: %d",
+               physical_operator_->type());
+      ASSERT(false, "unsupported physical operator type for subquery expression");
+    }
   }
 
-  // 获取子查询的投影表达式
-  const vector<unique_ptr<Expression>> &query_exprs = select_stmt_->query_expressions();
+  // 2. 物理算子不可用时，尝试从逻辑算子获取
+  if (nullptr != logical_operator_) {
+    if (logical_operator_->type() == LogicalOperatorType::PROJECTION) {
+      ProjectLogicalOperator *project_oper = static_cast<ProjectLogicalOperator *>(logical_operator_.get());
+      const vector<unique_ptr<Expression>> &projections = project_oper->expressions();
 
-  if (query_exprs.empty()) {
-    LOG_WARN("subquery has no projection expressions");
-    return AttrType::UNDEFINED;
+      if (!projections.empty()) {
+        return projections[0]->value_type();
+      } else {
+        LOG_WARN("project logical operator has no projections");
+        ASSERT(false, "project logical operator has no projections");
+      }
+    } else {
+      LOG_WARN("unsupported logical operator type for subquery expression: %d",
+               logical_operator_->type());
+      ASSERT(false, "unsupported logical operator type for subquery expression");
+    }
   }
 
-  // 子查询的值类型由第一个投影表达式决定
-  // 对于 IN/NOT IN 子查询，应该只有一列
-  return query_exprs[0]->value_type();
+  // 3. 逻辑算子也不可用时，尝试从 SelectStmt 获取
+  if (nullptr != select_stmt_) {
+    // 在某些早期阶段（比如表达式绑定刚完成时），query_expressions 可能还有效
+    // 为了安全起见，我们只在前两种方式都失败时才尝试这个方法
+    vector<unique_ptr<Expression>> &expressions = select_stmt_->query_expressions();
+    if (!expressions.empty() && expressions[0]) {
+      return expressions[0]->value_type();
+    }
+  }
+
+  // 4. 所有方式都失败，返回 UNDEFINED
+  LOG_WARN("cannot determine value type for subquery expression");
+  return AttrType::UNDEFINED;
+}
+
+RC SubQueryExpr::execute_subquery(const Tuple *outer_tuple) const
+{
+  if (nullptr == physical_operator_) {
+    LOG_WARN("subquery has no physical operator");
+    return RC::INTERNAL;
+  }
+
+  // 打开物理算子，传入 nullptr 作为 trx，outer_tuple 用于关联子查询
+  RC rc = physical_operator_->open(nullptr, const_cast<Tuple *>(outer_tuple));
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to open subquery physical operator. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  return RC::SUCCESS;
 }
 
 RC SubQueryExpr::get_value(const Tuple &tuple, Value &value) const
 {
-  // 在执行阶段，通过物理算子获取子查询的结果
-  if (nullptr == physical_operator_) {
-    LOG_WARN("subquery has no physical operator");
+  // 执行子查询
+  RC rc = execute_subquery(&tuple);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 获取第一行结果
+  rc = physical_operator_->next();
+  if (rc == RC::RECORD_EOF) {
+    // 子查询没有返回结果，返回 NULL
+    value.set_null();
+    physical_operator_->close();
+    return RC::SUCCESS;
+  }
+
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to get first row from subquery. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 获取当前 tuple
+  Tuple *result_tuple = physical_operator_->current_tuple();
+  if (nullptr == result_tuple) {
+    LOG_WARN("subquery returned null tuple");
+    physical_operator_->close();
     return RC::INTERNAL;
   }
 
-  // TODO: 这里需要实现子查询的执行逻辑
-  // 1. 如果是关联子查询，需要设置外层 tuple
-  // 2. 打开物理算子
-  // 3. 获取结果
-  // 4. 关闭物理算子
+  // 检查子查询是否只返回一列
+  if (result_tuple->cell_num() != 1) {
+    LOG_WARN("scalar subquery must return exactly one column, but got %d", result_tuple->cell_num());
+    physical_operator_->close();
+    return RC::SUBQUERY_ILLEGAL;
+  }
 
-  // 暂时返回未实现
-  return RC::UNIMPLEMENTED;
+  // 获取单元格的值
+  rc = result_tuple->cell_at(0, value);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to get value from subquery result. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 检查子查询是否返回多于一行
+  rc = physical_operator_->next();
+  if (rc == RC::SUCCESS) {
+    LOG_WARN("scalar subquery returned more than one row");
+    physical_operator_->close();
+    return RC::SUBQUERY_ILLEGAL;
+  } else if (rc != RC::RECORD_EOF) {
+    LOG_WARN("unexpected error when checking subquery row count. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 关闭物理算子
+  physical_operator_->close();
+  return RC::SUCCESS;
 }
 
 RC SubQueryExpr::try_get_value(Value &value) const
 {
-  // 对于非关联子查询，可以在没有 tuple 的情况下执行
-  // 但需要物理算子已经准备好
+  // 尝试获取子查询的值，不依赖外部 Tuple
+  // 这种情况下子查询不能是关联子查询（correlated subquery）
 
   if (nullptr == physical_operator_) {
     LOG_WARN("subquery has no physical operator");
     return RC::INTERNAL;
   }
 
-  // TODO: 实现非关联子查询的预执行
-  // 暂时返回未实现
-  return RC::UNIMPLEMENTED;
+  // 打开物理算子，传入 nullptr 作为 trx 和 outer_tuple
+  RC rc = physical_operator_->open(nullptr, nullptr);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to open subquery physical operator. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 获取第一行结果
+  rc = physical_operator_->next();
+  if (rc == RC::RECORD_EOF) {
+    // 子查询没有返回结果，返回 NULL
+    value.set_null();
+    physical_operator_->close();
+    return RC::SUCCESS;
+  }
+
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to get first row from subquery. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 获取当前 tuple
+  Tuple *result_tuple = physical_operator_->current_tuple();
+  if (nullptr == result_tuple) {
+    LOG_WARN("subquery returned null tuple");
+    physical_operator_->close();
+    return RC::INTERNAL;
+  }
+
+  // 检查子查询是否只返回一列
+  if (result_tuple->cell_num() != 1) {
+    LOG_WARN("scalar subquery must return exactly one column, but got %d", result_tuple->cell_num());
+    physical_operator_->close();
+    return RC::SUBQUERY_ILLEGAL;
+  }
+
+  // 获取单元格的值
+  rc = result_tuple->cell_at(0, value);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to get value from subquery result. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 检查子查询是否返回多于一行
+  rc = physical_operator_->next();
+  if (rc == RC::SUCCESS) {
+    LOG_WARN("scalar subquery returned more than one row");
+    physical_operator_->close();
+    return RC::SUBQUERY_ILLEGAL;
+  } else if (rc != RC::RECORD_EOF) {
+    LOG_WARN("unexpected error when checking subquery row count. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 关闭物理算子
+  physical_operator_->close();
+  return RC::SUCCESS;
+}
+
+RC SubQueryExpr::get_tuple(const Tuple &outer_tuple, unique_ptr<ValueListTuple> &result_tuple) const
+{
+  // 执行子查询
+  RC rc = execute_subquery(&outer_tuple);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 创建结果 tuple
+  result_tuple = make_unique<ValueListTuple>();
+  vector<Value>         cells;
+  vector<TupleCellSpec> specs;
+
+  // 获取子查询的列数
+  int column_count = 0;
+
+  // 遍历所有结果行
+  while (RC::SUCCESS == (rc = physical_operator_->next())) {
+    Tuple *current = physical_operator_->current_tuple();
+    if (nullptr == current) {
+      LOG_WARN("subquery returned null tuple");
+      physical_operator_->close();
+      return RC::INTERNAL;
+    }
+
+    // 第一次迭代时获取列数
+    if (column_count == 0) {
+      column_count = current->cell_num();
+
+      // IN/NOT IN 子查询只能返回一列
+      if (column_count != 1) {
+        LOG_WARN("IN subquery must return exactly one column, but got %d", column_count);
+        physical_operator_->close();
+        return RC::SUBQUERY_ILLEGAL;
+      }
+
+      // 获取列规格
+      for (int i = 0; i < column_count; ++i) {
+        TupleCellSpec spec;
+        rc = current->spec_at(i, spec);
+        if (rc != RC::SUCCESS) {
+          physical_operator_->close();
+          return rc;
+        }
+        specs.push_back(spec);
+      }
+    }
+
+    // 获取当前行的所有单元格值
+    for (int i = 0; i < column_count; ++i) {
+      Value cell;
+      rc = current->cell_at(i, cell);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to get cell value from subquery. rc=%s", strrc(rc));
+        physical_operator_->close();
+        return rc;
+      }
+      cells.push_back(cell);
+    }
+  }
+
+  // 检查是否正常结束
+  if (rc != RC::RECORD_EOF) {
+    LOG_WARN("unexpected error when fetching subquery results. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 设置结果 tuple
+  result_tuple->set_names(specs);
+  result_tuple->set_cells(cells);
+
+  // 关闭物理算子
+  physical_operator_->close();
+  return RC::SUCCESS;
+}
+
+RC SubQueryExpr::check_exists(const Tuple &outer_tuple, bool &exists) const
+{
+  // 执行子查询
+  RC rc = execute_subquery(&outer_tuple);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 尝试获取第一行
+  rc = physical_operator_->next();
+
+  if (rc == RC::SUCCESS) {
+    // 有至少一行结果
+    exists = true;
+  } else if (rc == RC::RECORD_EOF) {
+    // 没有结果
+    exists = false;
+  } else {
+    // 发生错误
+    LOG_WARN("failed to check subquery existence. rc=%s", strrc(rc));
+    physical_operator_->close();
+    return rc;
+  }
+
+  // 关闭物理算子
+  physical_operator_->close();
+  return RC::SUCCESS;
 }
 
 void SubQueryExpr::set_select_stmt(unique_ptr<SelectStmt> stmt) { select_stmt_ = std::move(stmt); }
@@ -1143,11 +1496,19 @@ void SubQueryExpr::set_logical_operator(unique_ptr<LogicalOperator> oper) { logi
 
 void SubQueryExpr::set_physical_operator(unique_ptr<PhysicalOperator> oper) { physical_operator_ = std::move(oper); }
 
-int SubQueryExpr::column_count() const
+RC SubQueryExpr::column_count(int &count) const
 {
-  if (nullptr == select_stmt_) {
-    return 0;
+  if (nullptr == physical_operator_) {
+    return RC::INTERNAL;
   }
 
-  return static_cast<int>(select_stmt_->query_expressions().size());
+  // 将物理算子转换为 ProjectPhysicalOperator
+  if (physical_operator_->type() != PhysicalOperatorType::PROJECT) {
+    LOG_WARN("subquery's top physical operator is not PROJECT");
+    return RC::INTERNAL;
+  }
+
+  ProjectPhysicalOperator *project_oper = static_cast<ProjectPhysicalOperator *>(physical_operator_.get());
+  count = project_oper->expressions().size();
+  return RC::SUCCESS;
 }
