@@ -450,6 +450,11 @@ RC Db::init_dblwr_buffer()
 
 RC Db::rename_table(const string &old_name, const string &new_name)
 {
+  // 如果相同，这是一个无操作 (no-op)，直接返回成功。
+  if (old_name == new_name) {
+    return RC::SUCCESS;
+  }
+
   // 1. 检查旧表是否存在
   Table *table = find_table(old_name.c_str());
   if (nullptr == table) {
@@ -696,12 +701,12 @@ RC Db::alter_table(const AlterTableStmt &stmt)
     rc = RC::SUCCESS;
 
     // 5. 为影子表重建索引
-    // [修正]：我们必须从 shadow_table 持久化的元数据中获取指针，
+    // 必须从 shadow_table 持久化的元数据中获取指针，
     // 而不是从 Db::alter_table 的局部栈变量 new_meta 中获取。
     const TableMeta& persistent_meta = shadow_table->table_meta();
 
-    for (int i = 0; i < persistent_meta.index_num(); ++i) { // <--- [修正]
-        const IndexMeta* index_meta = persistent_meta.index(i); // <--- [修正]
+    for (int i = 0; i < persistent_meta.index_num(); ++i) {
+        const IndexMeta* index_meta = persistent_meta.index(i);
 
         // 兼容 create_index 的签名 [cite: 181-188]
         std::vector<const FieldMeta *> field_metas_for_index;
@@ -710,24 +715,23 @@ RC Db::alter_table(const AlterTableStmt &stmt)
         const auto &indexed_fields = index_meta->fields();
         if (indexed_fields.empty()) {
             // 兼容旧的单字段索引
-             const FieldMeta* field_meta = persistent_meta.field(index_meta->field()); // <--- [修正]
+             const FieldMeta* field_meta = persistent_meta.field(index_meta->field());
              if (field_meta == nullptr) {
                  LOG_ERROR("Invalid index meta, field not found.", "index", index_meta->name());
                  rc = RC::INTERNAL;
                  break;
              }
-             field_metas_for_index.push_back(field_meta); // <--- 指针现在指向 persistent_meta
+             field_metas_for_index.push_back(field_meta);
         } else {
-            // (新逻辑，支持多字段索引)
             field_metas_for_index.reserve(indexed_fields.size());
             for (const std::string &field_name : indexed_fields) {
-                const FieldMeta *field_meta = persistent_meta.field(field_name.c_str()); // <--- [修正]
+                const FieldMeta *field_meta = persistent_meta.field(field_name.c_str());
                 if (field_meta == nullptr) {
                     LOG_ERROR("Invalid index meta, field not found.", "index", index_meta->name(), "field", field_name.c_str());
                     rc = RC::INTERNAL;
                     break;
                 }
-                field_metas_for_index.push_back(field_meta); // <--- 指针现在指向 persistent_meta
+                field_metas_for_index.push_back(field_meta);
             }
         }
         if (rc != RC::SUCCESS) break;
