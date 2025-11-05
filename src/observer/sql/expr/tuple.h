@@ -223,11 +223,16 @@ public:
       // 使用“用户字段数”，而不是“总字段数”，以匹配 db.cpp 中的写入逻辑
       int user_field_num = table_->table_meta().field_num() - table_->table_meta().sys_field_num();
       common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), user_field_num);
-      if (null_bitmap.get_bit(field_meta->field_id())) {
+      
+      int field_id_to_check = field_meta->field_id();
+      bool is_null = null_bitmap.get_bit(field_id_to_check);
+
+      LOG_INFO("cell_at: Checking field '%s' (field_id=%d). Bitmap size=%d. get_bit(%d) returned: %s", 
+               field_meta->name(), field_id_to_check, user_field_num, field_id_to_check, is_null ? "true" : "false");
+
+      if (is_null) {
         // 该字段为 NULL
         cell.set_null();
-        // 不需要 set_type ，value 就是 NULL 类型
-        // cell.set_type(field_meta->type());
         return RC::SUCCESS;
       }
     }

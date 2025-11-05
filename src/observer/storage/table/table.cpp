@@ -541,8 +541,8 @@ RC Table::rename(const string &new_name)
   string old_data_file = table_data_file(base_dir, old_name);
   string new_data_file = table_data_file(base_dir, new_name.c_str());
 
-  string old_lob_file = table_lob_file(base_dir, old_name); // [新增]
-  string new_lob_file = table_lob_file(base_dir, new_name.c_str()); // [新增]
+  string old_lob_file = table_lob_file(base_dir, old_name);
+  string new_lob_file = table_lob_file(base_dir, new_name.c_str());
 
   // 2. 重命名数据文件 (.data)
   std::filesystem::rename(old_data_file, new_data_file, ec);
@@ -568,7 +568,7 @@ RC Table::rename(const string &new_name)
     LOG_INFO("Index file renamed to: %s", new_index_file.c_str());
   }
 
-  // 4. [修正] 重命名 LOB 文件 (.lob)
+  // 4. 重命名 LOB 文件 (.lob)
   if (std::filesystem::exists(old_lob_file)) {
       // 4a. 关闭当前 LOB 句柄
       if (lob_handler_ != nullptr) {
@@ -586,7 +586,7 @@ RC Table::rename(const string &new_name)
           return RC::IOERR_WRITE;
       }
       
-      // 4c. [修正] 销毁旧的 handler，创建一个新的 handler
+      // 4c. 销毁旧的 handler，创建一个新的 handler
       // 这是为了绕过 PersistHandler  的 FILE_BOUND  限制
       if (lob_handler_ != nullptr) {
           delete lob_handler_;

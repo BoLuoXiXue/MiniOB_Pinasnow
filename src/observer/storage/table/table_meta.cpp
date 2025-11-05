@@ -397,19 +397,18 @@ void TableMeta::desc(ostream &os) const
 
 void TableMeta::recalculate_offsets_and_size()
 {
-    // 1. 统计用户字段（可见字段）的数量，逻辑参考 TableMeta::init
+    // 1. 统计用户字段（可见字段）的数量
     int user_field_count = 0;
     for (const auto &field : fields_) {
-        // TableMeta::init [cite: 93] 中，用户字段的 visible = true
         if (field.visible()) {
             user_field_count++;
         }
     }
 
-    // 2. 计算空值位图大小，逻辑来自 TableMeta::init
+    // 2. 计算空值位图大小
     int null_bitmap_size = (user_field_count + 7) / 8;  // 向上取整
 
-    // 3. 修正 BUG：初始偏移量必须从空值位图的大小开始，逻辑来自 TableMeta::init 
+    // 3. 修正 BUG：初始偏移量必须从空值位图的大小开始
     int field_offset = null_bitmap_size; 
 
     // 4. 遍历所有字段（包括系统字段和用户字段）并重新设置偏移量
@@ -433,7 +432,7 @@ RC TableMeta::add_column(const AttrInfoSqlNode &attr_info)
     
     FieldMeta new_field;
     // 新增列的 offset 暂时为0，后续通过 recalculate_offsets_and_size() 统一计算
-    new_field.init(attr_info.name.c_str(), attr_info.type, 0, attr_info.length, true, fields_.size() - sys_field_num());
+    new_field.init(attr_info.name.c_str(), attr_info.type, 0, attr_info.length, true, fields_.size() - sys_field_num(), attr_info.nullable);
     fields_.push_back(new_field);
     
     recalculate_offsets_and_size();

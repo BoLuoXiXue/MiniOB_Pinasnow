@@ -221,7 +221,7 @@ struct AttrInfoSqlNode
   AttrType type;    ///< Type of attribute
   string   name;    ///< Attribute name
   size_t   length;  ///< Length of attribute
-  bool     nullable = false;///< 是否可以为空
+  bool     nullable = true;///< 是否可以为空 // 暂时设置为 true
 };
 
 /**

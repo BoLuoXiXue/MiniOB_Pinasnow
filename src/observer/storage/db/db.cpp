@@ -596,6 +596,8 @@ static RC transform_record(const Record &old_record, Record &new_record,
       // 我们检查它是否允许为 NULL（现在默认为 true）。
       if (new_field->nullable()) {
         // 设置空值位图的对应位为 1
+        LOG_INFO("transform_record: ADD COLUMN '%s'. Setting bit for field_id=%d", 
+                 new_field->name(), new_field->field_id());
         new_null_bitmap.set_bit(new_field->field_id());
       }
     }
@@ -673,7 +675,7 @@ RC Db::alter_table(const AlterTableStmt &stmt)
         rc = transform_record(old_record, 
                               new_record, 
                               old_table->table_meta(), 
-                              new_meta, column_name_map,
+                              shadow_table->table_meta(), column_name_map,
                               old_table->lob_handler(),
                               shadow_table->lob_handler());
         if (rc != RC::SUCCESS) break;
