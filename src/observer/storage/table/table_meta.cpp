@@ -136,6 +136,8 @@ RC TableMeta::delete_index(const char *index_name){
 
   LOG_ERROR("Index %s not found", index_name);
   return RC::NOTFOUND;
+}
+
 void TableMeta::set_name(const string &new_name)
 {
   name_ = new_name;
@@ -395,11 +397,30 @@ void TableMeta::desc(ostream &os) const
 
 void TableMeta::recalculate_offsets_and_size()
 {
-    int field_offset = 0;
+    // 1. 统计用户字段（可见字段）的数量，逻辑参考 TableMeta::init
+    int user_field_count = 0;
+    for (const auto &field : fields_) {
+        // TableMeta::init [cite: 93] 中，用户字段的 visible = true
+        if (field.visible()) {
+            user_field_count++;
+        }
+    }
+
+    // 2. 计算空值位图大小，逻辑来自 TableMeta::init
+    int null_bitmap_size = (user_field_count + 7) / 8;  // 向上取整
+
+    // 3. 修正 BUG：初始偏移量必须从空值位图的大小开始，逻辑来自 TableMeta::init 
+    int field_offset = null_bitmap_size; 
+
+    // 4. 遍历所有字段（包括系统字段和用户字段）并重新设置偏移量
+    // 假设 fields_ 向量中的顺序（系统字段在前，用户字段在后）在
+    // add_column 和 drop_column 操作中得到了正确维护
     for (auto &field : fields_) {
         field.set_offset(field_offset);
         field_offset += field.len();
     }
+
+    // 5. 设置最终的、正确的记录大小
     record_size_ = field_offset;
 }
 
@@ -472,7 +493,8 @@ RC TableMeta::change_column(const string &old_name, const string &new_name, cons
     // 如果列上有索引，更新索引元数据中的字段名
     IndexMeta* index_on_col = const_cast<IndexMeta*>(find_index_by_field(old_name.c_str()));
     if (index_on_col != nullptr) {
-        index_on_col->set_field(new_name);
+        // index_on_col->set_field(new_name);
+        index_on_col->rename_field(old_name, new_name);
     }
 
     // 更新字段本身（题目简化，不涉及类型和长度修改，只改名字）

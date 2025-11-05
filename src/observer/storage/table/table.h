@@ -87,10 +87,6 @@ public:
    */
   RC make_record(int value_num, const Value *values, Record &record);
 
-  // ------------------- [BEGIN 低耦合修复 缺陷 2a] -------------------
-  // 修复: 添加一个辅助函数，让 Table 层 (而不是 SQL 执行层) 
-  //       负责将更新的 Values (包括 LOB) 正确 "翻译" 到 
-  //       Record 缓冲区中。
   /**
    * @brief 基于旧记录，生成一个包含更新后数据的新记录
    * @param old_record 原始记录 (用于复制)
@@ -100,7 +96,6 @@ public:
   RC build_updated_record(const Record &old_record,
                             const std::vector<UpdateFieldInfo> &fields,
                             Record &new_record);
-  // -------------------- [END 低耦合修复 缺陷 2a] --------------------
 
   /**
    * @brief 在当前的表中插入一条记录
@@ -119,7 +114,6 @@ public:
 
   // TODO refactor
   RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
-
 
   RC drop_index(Trx *trx,const char *index_name);//已经匹配对应表，所以只需要考虑索引名
 

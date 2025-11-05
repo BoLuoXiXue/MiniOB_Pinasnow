@@ -55,7 +55,6 @@ RC IndexMeta::init(const char *name, const FieldMeta &field, bool is_unique)
   std::vector<const FieldMeta *> metas = {&field};
   return init(name, metas, is_unique);
 }
-void IndexMeta::set_field(const string &new_field_name) { field_ = new_field_name; }
 
 void IndexMeta::to_json(Json::Value &json_value) const
 {
@@ -145,5 +144,15 @@ void IndexMeta::desc(ostream &os) const
       os << ",";
     }
     os << fields_[i];
+  }
+}
+
+// 用于 alter table, 修改字段名时同步修改索引元数据
+void IndexMeta::rename_field(const string &old_name, const string &new_name)
+{
+  for (auto &field_name : fields_) { // 由于题目中 alter table 一次只修改一个字段名，所以这里直接替换后返回
+    if (field_name == old_name) {
+      field_name = new_name;
+    }
   }
 }

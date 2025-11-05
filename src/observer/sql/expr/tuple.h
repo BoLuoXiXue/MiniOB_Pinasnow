@@ -220,9 +220,9 @@ public:
 
     // 由于空值位图默认0值，所以这个判断可以省略，就算字段不允许为空，也不会影响结果
     if(field_meta->nullable()) {
-      // 检查空值位图
-      common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), table_->table_meta().field_num());
-      // 注意应该使用 field_id 而不是 index，因为空值位图是针对表的所有用户字段设计的，而不是针对当前tuple的字段设计的
+      // 使用“用户字段数”，而不是“总字段数”，以匹配 db.cpp 中的写入逻辑
+      int user_field_num = table_->table_meta().field_num() - table_->table_meta().sys_field_num();
+      common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), user_field_num);
       if (null_bitmap.get_bit(field_meta->field_id())) {
         // 该字段为 NULL
         cell.set_null();
@@ -235,7 +235,6 @@ public:
     cell.reset();
     const char *field_data = this->record_->data() + field_meta->offset();
 
-    // ------------------- [BEGIN 兼容性修复 缺陷 1] -------------------
     // 缺陷: 原始代码 没有 'else' 块, 导致 TEXTS 类型穿透
     //       并错误执行了 cell.set_data, 导致崩溃。
     // 修复: 将 LOB 和非 LOB 逻辑用 if-else 隔离。
@@ -272,20 +271,12 @@ public:
       return RC::SUCCESS;
     
     } else { 
-      // [保留的原有逻辑]: 你的所有其他数据类型 (int, char, float...) 
-      // 将 100% 执行此处的原有代码。
+      // 所有其他数据类型 (int, char, float...) 
       cell.set_type(field_meta->type());
       cell.set_data(const_cast<char *>(field_data), field_meta->len());
       return RC::SUCCESS;
 
-    } // [修复] 结束 else
-    // -------------------- [END 兼容性修复 缺陷 1] --------------------
-
-    /* [修复] 原始的 'fall-through' 逻辑已被移入 'else' 块中
-    cell.set_type(field_meta->type());
-    cell.set_data(const_cast<char *>(field_data), field_meta->len());
-    return RC::SUCCESS;
-    */
+    }
   }
 
   RC spec_at(int index, TupleCellSpec &spec) const override

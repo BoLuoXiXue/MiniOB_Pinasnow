@@ -40,7 +40,7 @@ public:
   RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false);
   RC init(const char *name, const FieldMeta &field, bool is_unique = false);
   RC init(const char *name, const FieldMeta &field);
-  void set_field(const string &new_field_name);
+  // void set_field(const string &new_field_name);
 
 public:
   const char *name() const;
@@ -48,6 +48,9 @@ public:
   const std::vector<std::string> &fields() const { return fields_; }
   int field_count() const { return static_cast<int>(fields_.size()); }
   bool is_unique() const { return is_unique_; }
+  
+  // 用于alter table 修改字段名时同步修改索引元数据
+  void rename_field(const string &old_name, const string &new_name);
 
   void desc(ostream &os) const;
 

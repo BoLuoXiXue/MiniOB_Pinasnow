@@ -489,7 +489,7 @@ attr_def_list:
 opt_null_def:
     /* empty */
     {
-      $$ = 0; // 默认为 0 (false)，即不允许为 NULL，这是22年题目的要求
+      $$ = 1; // 默认为 0 (false)，即不允许为 NULL，这是22年题目的要求 // 暂时将其修改为默认为 NULL，因为alter新增的列值应为 NULL
     }
     | NULL_T
     {
