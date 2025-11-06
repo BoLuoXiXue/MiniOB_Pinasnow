@@ -42,6 +42,7 @@ public:
 
 public:
   vector<Table *> &tables() { return tables_; }
+  const vector<string> &table_aliases() const { return table_aliases_; }
   vector<View *>  &views() { return views_; }
 
   // 1. 移除新接口
@@ -62,6 +63,7 @@ public:
 private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
+  vector<string>                 table_aliases_;    ///< 与 tables_ 一一对应，存储表别名
   vector<View *>                 views_;   ///< FROM 子句中的视图列表
   
   FilterStmt *filter_stmt_ = nullptr;

@@ -116,11 +116,13 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
   // 构建表扫描和连接逻辑算子
   const vector<Table *> &tables = select_stmt->tables();
-  const vector<View *> &views = select_stmt->views();
-  
+  const vector<string>  &table_aliases = select_stmt->table_aliases();
+  const vector<View *>  &views         = select_stmt->views();
+
+  int i = 0;
   // 先处理所有表
   for (Table *table : tables) {
-    unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_ONLY));
+    unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, table_aliases[i], ReadWriteMode::READ_ONLY));
     
     if (table_oper == nullptr) {
       // 第一个表,直接赋值
@@ -132,8 +134,9 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
       join_oper->add_child(std::move(table_get_oper));
       table_oper = unique_ptr<LogicalOperator>(join_oper);
     }
+    ++i;
   }
-  
+
   // 再处理所有视图
   for (View *view : views) {
     unique_ptr<LogicalOperator> view_get_oper(new ViewGetLogicalOperator(view));

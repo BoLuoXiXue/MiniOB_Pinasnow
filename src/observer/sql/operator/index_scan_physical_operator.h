@@ -43,6 +43,8 @@ public:
 
   void set_predicates(vector<unique_ptr<Expression>> &&exprs);
 
+  void set_table_alias(const string &alias) { table_alias_ = alias; }
+
 private:
   // 与TableScanPhysicalOperator代码相同，可以优化
   RC filter(RowTuple &tuple, bool &result);
@@ -50,6 +52,7 @@ private:
 private:
   Trx          *trx_           = nullptr;
   Table        *table_         = nullptr;
+  string       table_alias_;
   Index        *index_         = nullptr;
   ReadWriteMode mode_          = ReadWriteMode::READ_WRITE;
   IndexScanner *index_scanner_ = nullptr;

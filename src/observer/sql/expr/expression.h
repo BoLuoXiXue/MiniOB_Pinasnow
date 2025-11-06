@@ -243,6 +243,10 @@ public:
 
   RC get_value(const Tuple &tuple, Value &value) const override;
 
+  // 新增：设置和获取表别名
+  void set_table_alias(const string &alias) { table_alias_ = alias; }
+  const string &table_alias() const { return table_alias_; }
+
 private:
   Field field_;
   
@@ -251,6 +255,7 @@ private:
   const View *view_ = nullptr;              ///< 所属视图
   int view_column_index_ = -1;              ///< 在视图中的列索引
   string view_column_name_;                 ///< 视图列名
+  string table_alias_;                      ///< 表别名（如果使用了别名）
 };
 
 /**

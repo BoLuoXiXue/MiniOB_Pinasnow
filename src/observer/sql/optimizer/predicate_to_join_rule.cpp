@@ -335,7 +335,12 @@ void PredicateToJoinRewriter::collect_tables(LogicalOperator *oper, unordered_se
 
   if (oper->type() == LogicalOperatorType::TABLE_GET) {
     auto table_get = static_cast<TableGetLogicalOperator *>(oper);
-    tables.insert(table_get->table()->name());
+    if(table_get->table_alias().empty()) {
+      tables.insert(table_get->table()->name());
+    }
+    else {
+      tables.insert(table_get->table_alias());
+    }
     return;
   }
 

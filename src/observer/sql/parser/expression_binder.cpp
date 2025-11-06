@@ -220,6 +220,7 @@ RC ExpressionBinder::bind_unbound_field_expression(
   // 先尝试查找表
   Table *table = nullptr;
   View *view = nullptr;
+  string original_table_name;  // 保存用户输入的原始表名（可能是别名）
   
   if (is_blank(table_name)) {
     // 从 query_tables 中按顺序查找该字段，外来的 table 会在 query_tables 的后面，所以这里优先使用本查询的 table
@@ -248,6 +249,9 @@ RC ExpressionBinder::bind_unbound_field_expression(
       return RC::SCHEMA_FIELD_MISSING;
     }
   } else {
+    // 保存原始表名（可能是别名）
+    original_table_name = table_name;
+    
     // 先尝试查找表
     table = context_.find_table(table_name);
     if (nullptr == table) {
@@ -263,7 +267,17 @@ RC ExpressionBinder::bind_unbound_field_expression(
   // 处理通配符 *
   if (0 == strcmp(field_name, "*")) {
     if (table != nullptr) {
+      size_t start_index = bound_expressions.size();  // 记录开始位置
       wildcard_fields(table, bound_expressions);
+      // 为通配符展开的所有字段设置表别名（如果原始使用了别名）
+      if (!original_table_name.empty() && original_table_name != table->name()) {
+        for (size_t i = start_index; i < bound_expressions.size(); ++i) {
+          if (bound_expressions[i]->type() == ExprType::FIELD) {
+            auto field_expr = static_cast<FieldExpr *>(bound_expressions[i].get());
+            field_expr->set_table_alias(original_table_name);
+          }
+        }
+      }
     } else if (view != nullptr) {
       // 处理视图的通配符：展开视图的所有列
       const vector<string> &column_names = view->column_names();
@@ -287,6 +301,12 @@ RC ExpressionBinder::bind_unbound_field_expression(
       FieldExpr *field_expr = new FieldExpr(field);
       field_expr->set_name(field_name);
       field_expr->set_alias(expr->alias());
+      
+      // 如果原始使用了别名（即 original_table_name 不等于真实表名），则保存别名
+      if (!original_table_name.empty() && original_table_name != table->name()) {
+        field_expr->set_table_alias(original_table_name);
+      }
+      
       bound_expressions.emplace_back(field_expr);
     } else if (view != nullptr) {
       // 在视图中查找字段

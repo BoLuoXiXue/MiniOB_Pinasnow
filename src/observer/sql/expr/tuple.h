@@ -228,9 +228,10 @@ public:
   // 在 TableScanOperator 或 IndexScanOperator 中设置 Record
   void set_record(Record *record) { this->record_ = record; }
 
-  void set_schema(const Table *table, const vector<FieldMeta> *fields)
+  void set_schema(const Table *table, const vector<FieldMeta> *fields, const char* table_alias = nullptr)
   {
     table_ = table;
+    table_name_ = (table_alias != nullptr) ? string(table_alias) : string(table->name());
     lob_handler_ = (table != nullptr) ? table->lob_handler() : nullptr;
     // fix:join当中会多次调用右表的open,open当中会调用set_scheme，从而导致tuple当中会存储
     // 很多无意义的field和value，因此需要先clear掉
@@ -330,8 +331,9 @@ public:
 
   RC spec_at(int index, TupleCellSpec &spec) const override
   {
-    const Field &field = speces_[index]->field();
-    spec               = TupleCellSpec(table_->name(), field.field_name());
+    const FieldExpr *field_expr = speces_[index];
+    // 使用 field_expr->table_name() 而不是 table_->name()，这样会优先使用别名
+    spec = TupleCellSpec(field_expr->table_name(), field_expr->field_name());
     return RC::SUCCESS;
   }
 
@@ -339,7 +341,7 @@ public:
   {
     const char *table_name = spec.table_name();
     const char *field_name = spec.field_name();
-    if (0 != strcmp(table_name, table_->name())) {
+    if (0 != strcmp(table_name, table_name_.c_str())) {
       return RC::NOTFOUND;
     }
 
@@ -377,6 +379,7 @@ private:
   LobFileHandler     *lob_handler_ = nullptr;
   // 字段元数据以表达式的形式存储，方便后续扩展
   vector<FieldExpr *> speces_;
+  string table_name_;  // 表名或者表别名
 };
 
 /**

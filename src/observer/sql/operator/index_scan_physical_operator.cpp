@@ -58,8 +58,8 @@ RC IndexScanPhysicalOperator::open(Trx *trx, Tuple *outer_tuple)
     return RC::INTERNAL;
   }
   index_scanner_ = index_scanner;
-
-  tuple_.set_schema(table_, table_->table_meta().field_metas());
+  // 注意，如果 string 为空，c_str() 返回的也并非 nullptr，而是指向一个终止符 '\0'
+  tuple_.set_schema(table_, table_->table_meta().field_metas(), table_alias_.empty() ? nullptr : table_alias_.c_str());
 
   trx_ = trx;
   return RC::SUCCESS;

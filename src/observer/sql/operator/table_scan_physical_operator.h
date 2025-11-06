@@ -70,11 +70,14 @@ public:
 
   void set_predicates(vector<unique_ptr<Expression>> &&exprs);
 
+  void set_table_alias(const string &alias) { table_alias_ = alias; }
+
 private:
   RC filter(RowTuple &tuple, bool &result);
 
 private:
   Table                         *table_ = nullptr;
+  string                         table_alias_;
   Trx                           *trx_   = nullptr;
   ReadWriteMode                  mode_  = ReadWriteMode::READ_WRITE;
   RecordScanner                 *record_scanner_;

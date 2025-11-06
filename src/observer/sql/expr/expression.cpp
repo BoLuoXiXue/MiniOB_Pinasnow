@@ -90,6 +90,11 @@ int FieldExpr::value_length() const
 
 const char *FieldExpr::table_name() const
 {
+  // 如果设置了表别名，优先返回别名
+  if (!table_alias_.empty()) {
+    return table_alias_.c_str();
+  }
+  
   if (is_view_field_) {
     return view_->name().c_str();
   }

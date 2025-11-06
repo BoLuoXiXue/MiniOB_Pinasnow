@@ -49,6 +49,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
 
     // collect tables in `from` statement
   vector<Table *>                tables;
+  vector<string>                 table_aliases_; 
   vector<View *>                 views;   // 新增:记录视图
   vector<pair<RelationWithAlias, Table *>> table_alias_vec;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
@@ -106,6 +107,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
     
     // 添加表别名到绑定上下文
     const string &alias_name = select_sql.relations[i].alias_name;
+    table_aliases_.push_back(alias_name);
     if (!alias_name.empty()) {
       // 在该函数中校验表的别名唯一性,确保没有重复的表别名
       RC rc = binder_context.add_table_alias(table_name, alias_name);
@@ -250,6 +252,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   SelectStmt *select_stmt = new SelectStmt();
 
   select_stmt->tables_.swap(tables);
+  select_stmt->table_aliases_.swap(table_aliases_); // 保存表别名
   select_stmt->views_.swap(views);  // 新增：设置视图列表
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
