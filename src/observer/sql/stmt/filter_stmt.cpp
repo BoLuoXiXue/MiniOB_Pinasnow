@@ -68,8 +68,8 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
     }
     tmp_stmt->filter_units_.push_back(filter_unit);
   }
-  // 设置整个条件语句的连接类型
-  tmp_stmt->conjunction_ = is_and ? ConditionConjunction::AND : is_or ? ConditionConjunction::OR : ConditionConjunction::NULLCONJ;
+  // 设置整个条件语句的连接类型，若两个都为 false，说明条件应该全是 join 条件，默认给 AND 即可
+  tmp_stmt->conjunction_ = is_and ? ConditionConjunction::AND : is_or ? ConditionConjunction::OR : ConditionConjunction::AND;
   stmt = tmp_stmt;
   return rc;
 }

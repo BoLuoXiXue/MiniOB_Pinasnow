@@ -152,6 +152,11 @@ RC ExpressionBinder::bind_star_expression(
     return RC::SUCCESS;
   }
 
+  if (expr->alias() && strlen(expr->alias()) > 0){
+    LOG_INFO("starexpr can't have alias");
+    return RC::INVALID_ARGUMENT;
+  }
+
   auto star_expr = static_cast<StarExpr *>(expr.get());
 
   vector<Table *> tables_to_wildcard;

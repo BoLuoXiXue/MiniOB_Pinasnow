@@ -215,6 +215,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <number>              number
 // null 新增: opt_null_def
 %type <number>              opt_null_def
+%type <cstring>             identifier
 %type <cstring>             relation
 // alias、join-tables 新增: join_list、 relation_with_alias
 %type <relation_list>       join_list
@@ -316,6 +317,21 @@ command_wrapper:
   | exit_stmt
     ;
 
+
+// 新增：通用标识符规则，包含所有可能作为标识符的关键字
+// 注意需要将规则放置在 commands 后面，因为 commands 是整个语法规则定义的入口
+identifier:
+    ID { $$ = $1; }
+    | DATA { 
+      $$ = strdup("data"); 
+      // 对于关键字转换的字符串，也需要使用 strdup 并加入 yyextra 向量中，确保在 sql_parse 函数结束时统一释放
+      // 通过 scanner 来访问 yyextra
+      static_cast<std::vector<char*>*>(yyget_extra(scanner))->push_back($$); 
+    }
+    // 如果将来有其他关键字也需要作为标识符，在这里添加
+    // | FORMAT { $$ = strdup("format"); static_cast<std::vector<char*>*>(yyget_extra(scanner))->push_back($$); }
+    ;
+
 exit_stmt:      
     EXIT {
       (void)yynerrs;  // 这么写为了消除yynerrs未使用的告警。如果你有更好的方法欢迎提PR
@@ -352,19 +368,19 @@ rollback_stmt:
     ;
 
 drop_table_stmt:    /*drop table 语句的语法解析树*/
-    DROP TABLE ID {
+    DROP TABLE identifier {
       $$ = new ParsedSqlNode(SCF_DROP_TABLE);
       $$->drop_table.relation_name = $3;
     };
 
 drop_view_stmt:    /*drop view 语句的语法解析树*/
-    DROP VIEW ID {
+    DROP VIEW identifier {
       $$ = new ParsedSqlNode(SCF_DROP_VIEW);
       $$->drop_view.view_name = $3;
     };
 
 analyze_table_stmt:  /* analyze table 语法的语法解析树*/
-    ANALYZE TABLE ID {
+    ANALYZE TABLE identifier {
       $$ = new ParsedSqlNode(SCF_ANALYZE_TABLE);
       $$->analyze_table.relation_name = $3;
     }
@@ -377,14 +393,14 @@ show_tables_stmt:
     ;
 
 desc_table_stmt:
-    DESC ID  {
+    DESC identifier  {
       $$ = new ParsedSqlNode(SCF_DESC_TABLE);
       $$->desc_table.relation_name = $2;
     }
     ;
 
 create_index_stmt:    /*create index 语句的语法解析树*/
-    CREATE INDEX ID ON ID LBRACE attr_list RBRACE
+    CREATE INDEX identifier ON identifier LBRACE attr_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
@@ -394,7 +410,7 @@ create_index_stmt:    /*create index 语句的语法解析树*/
       create_index.is_unique = false;
       delete $7;
     }
-    | CREATE UNIQUE INDEX ID ON ID LBRACE attr_list RBRACE
+    | CREATE UNIQUE INDEX identifier ON identifier LBRACE attr_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
@@ -407,7 +423,7 @@ create_index_stmt:    /*create index 语句的语法解析树*/
     ;
 
 drop_index_stmt:      /*drop index 语句的语法解析树*/
-    DROP INDEX ID ON ID
+    DROP INDEX identifier ON identifier
     {
 
       $$ = new ParsedSqlNode(SCF_DROP_INDEX);
@@ -416,7 +432,7 @@ drop_index_stmt:      /*drop index 语句的语法解析树*/
     }
     ;
 create_table_stmt:    /*create table 语句的语法解析树*/
-    CREATE TABLE ID LBRACE attr_def_list primary_key RBRACE storage_format
+    CREATE TABLE identifier LBRACE attr_def_list primary_key RBRACE storage_format
     {
       $$ = new ParsedSqlNode(SCF_CREATE_TABLE);
       CreateTableSqlNode &create_table = $$->create_table;
@@ -437,14 +453,14 @@ create_table_stmt:    /*create table 语句的语法解析树*/
     ;
 
 create_view_stmt:    /*create view 语句的语法解析树*/
-    CREATE VIEW ID AS single_select_stmt
+    CREATE VIEW identifier AS single_select_stmt
     {
       $$ = new ParsedSqlNode(SCF_CREATE_VIEW);
       $$->create_view.view_name = $3;
       $$->create_view.select_sql = $5;
       // 列名列表为空
     }
-    | CREATE VIEW ID LBRACE attr_list RBRACE AS single_select_stmt
+    | CREATE VIEW identifier LBRACE attr_list RBRACE AS single_select_stmt
     {
       $$ = new ParsedSqlNode(SCF_CREATE_VIEW);
       $$->create_view.view_name = $3;
@@ -486,7 +502,7 @@ opt_null_def:
     ;
     
 attr_def:
-    ID type LBRACE number RBRACE opt_null_def
+    identifier type LBRACE number RBRACE opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
@@ -494,7 +510,7 @@ attr_def:
       $$->length = $4;
       $$->nullable = $6;
     }
-    | ID type opt_null_def
+    | identifier type opt_null_def
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
@@ -530,11 +546,11 @@ primary_key:
     ;
 
 attr_list:
-    ID {
+    identifier {
       $$ = new vector<string>();
       $$->push_back($1);
     }
-    | ID COMMA attr_list {
+    | identifier COMMA attr_list {
       if ($3 != nullptr) {
         $$ = $3;
       } else {
@@ -546,14 +562,14 @@ attr_list:
     ;
 
 insert_stmt:        /*insert   语句的语法解析树*/
-    INSERT INTO ID VALUES LBRACE value_list RBRACE 
+    INSERT INTO identifier VALUES LBRACE value_list RBRACE 
     {
       $$ = new ParsedSqlNode(SCF_INSERT);
       $$->insertion.relation_name = $3;
       $$->insertion.values.swap(*$6);
       delete $6;
     }
-    | INSERT INTO ID LBRACE attr_list RBRACE VALUES LBRACE value_list RBRACE
+    | INSERT INTO identifier LBRACE attr_list RBRACE VALUES LBRACE value_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_INSERT);
       $$->insertion.relation_name = $3;
@@ -639,14 +655,14 @@ storage_format:
     {
       $$ = nullptr;
     }
-    | STORAGE FORMAT EQ ID
+    | STORAGE FORMAT EQ identifier
     {
       $$ = $4;
     }
     ;
     
 delete_stmt:    /*  delete 语句的语法解析树*/
-    DELETE FROM ID where 
+    DELETE FROM identifier where 
     {
       $$ = new ParsedSqlNode(SCF_DELETE);
       $$->deletion.relation_name = $3;
@@ -657,7 +673,7 @@ delete_stmt:    /*  delete 语句的语法解析树*/
     }
     ;
 update_stmt:      /*  update 语句的语法解析树*/
-    UPDATE ID SET update_set_list where 
+    UPDATE identifier SET update_set_list where 
     {
       $$ = new ParsedSqlNode(SCF_UPDATE);
       $$->update.relation_name = $2;
@@ -672,7 +688,7 @@ update_stmt:      /*  update 语句的语法解析树*/
     }
     ;
 update_set_list:
-    ID EQ expression
+    identifier EQ expression
     {
       $$ = new vector<UpdateFieldValue>;
       UpdateFieldValue field_value;
@@ -680,7 +696,7 @@ update_set_list:
       field_value.value = unique_ptr<Expression>($3);
       $$->emplace_back(std::move(field_value));
     }
-    | update_set_list COMMA ID EQ expression
+    | update_set_list COMMA identifier EQ expression
     {
       $$ = $1;
       UpdateFieldValue field_value;
@@ -786,20 +802,14 @@ expression_with_alias:
     {
       $$ = $1;
     }
-    | expression AS ID
+    | expression AS identifier
     {
       $1->set_alias($3);
       $$ = $1;
     }
-    | expression ID
+    | expression identifier
     {
       $1->set_alias($2);
-      $$ = $1;
-    }
-    // 为避免 DATA 作为别名而被当成关键字识别而写
-    | expression AS DATA
-    {
-      $1->set_alias("data");
       $$ = $1;
     }
     ;
@@ -854,7 +864,7 @@ expression:
     | '*' {
       $$ = new StarExpr();
     }
-    | ID DOT '*' {
+    | identifier DOT '*' {
       $$ = new StarExpr($1);
     }
     // 改为只接受“无符号字面量”，避免与一元负号产生二义性
@@ -878,7 +888,7 @@ expression:
     ;
 
 aggregate_expression:
-    ID LBRACE expression RBRACE {
+    identifier LBRACE expression RBRACE {
       $$ = create_aggregate_expression($1, $3, sql_string, &@$);
     }
     ;
@@ -903,11 +913,11 @@ function_expression:
     ;
 
 rel_attr:
-    ID {
+    identifier {
       $$ = new RelAttrSqlNode;
       $$->attribute_name = $1;
     }
-    | ID DOT ID {
+    | identifier DOT identifier {
       $$ = new RelAttrSqlNode;
       $$->relation_name  = $1;
       $$->attribute_name = $3;
@@ -915,7 +925,7 @@ rel_attr:
     ;
 
 relation:
-    ID {
+    identifier {
       $$ = $1;
     }
     ;
@@ -926,13 +936,13 @@ relation_with_alias:
       $$->relation_name = $1;
       // alias_name 为空表示没有别名
     }
-    | relation AS ID
+    | relation AS identifier
     {
       $$ = new RelationWithAlias;
       $$->relation_name = $1;
       $$->alias_name = $3;
     }
-    | relation ID
+    | relation identifier
     {
       $$ = new RelationWithAlias;
       $$->relation_name = $1;
@@ -1182,7 +1192,7 @@ opt_order_direction:
     }
     ;
 load_data_stmt:
-    LOAD DATA INFILE SSS INTO TABLE ID fields_terminated_by enclosed_by
+    LOAD DATA INFILE SSS INTO TABLE identifier fields_terminated_by enclosed_by
     {
       char *tmp_file_name = common::substr($4, 1, strlen($4) - 2);
       
@@ -1232,7 +1242,7 @@ explain_stmt:
     ;
 
 set_variable_stmt:
-    SET ID EQ value
+    SET identifier EQ value
     {
       $$ = new ParsedSqlNode(SCF_SET_VARIABLE);
       $$->set_variable.name  = $2;
