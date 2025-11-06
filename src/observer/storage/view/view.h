@@ -157,5 +157,6 @@ private:
 
   // 预先计算的可更新性状态
   bool has_aggregation_ = false;  ///< 是否包含聚合列
+  bool has_arithmetic_ = false;    ///< 是否包含计算列
   bool is_deletable_ = false;     ///< 是否可以进行 DELETE 操作
 };

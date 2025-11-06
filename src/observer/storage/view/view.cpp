@@ -125,12 +125,20 @@ RC View::init(const string &view_name, const vector<string> &column_names, const
     }
   }
 
+  has_arithmetic_ = false;
+  for (const auto &expr : source_expressions) {
+    if (expr && expr->type() == ExprType::ARITHMETIC) {
+      has_arithmetic_ = true;
+      break;
+    }
+  }
+
   // 检查是否可以进行 DELETE 操作
   // DELETE 操作的条件：
   // 1. 不包含聚合列
   // 2. 只涉及一个表或一个可删除的视图
   is_deletable_ = false;
-  if (!has_aggregation_) {
+  if (!(has_aggregation_ || has_arithmetic_)) {
     if (base_tables_.size() == 1 && base_views_.empty()) {
       // 只依赖一个表
       is_deletable_ = true;
@@ -153,15 +161,15 @@ RC View::init(const string &view_name, const vector<string> &column_names, const
 bool View::is_updatable() const
 {
   // 只检查是否包含聚合列
-  // 包含聚合列的视图完全不可更新（INSERT/UPDATE/DELETE 都不允许）
-  return !has_aggregation_;
+  // 包含聚合列和计算列的视图都不可更新
+  return !(has_aggregation_ || has_arithmetic_);
 }
 
 RC View::check_insertable(const vector<string> &field_names, Table *&target_table) const
 {
   // 1. 首先检查是否包含聚合列
-  if (has_aggregation_) {
-    LOG_WARN("Cannot insert into view with aggregation");
+  if (has_aggregation_ || has_arithmetic_) {
+    LOG_WARN("Cannot insert into view with aggregation or arithmetic");
     return RC::INVALID_ARGUMENT;
   }
 
@@ -219,8 +227,8 @@ RC View::check_insertable(const vector<string> &field_names, Table *&target_tabl
 RC View::check_updatable_columns(const vector<string> &column_names, Table *&target_table) const
 {
   // 1. 首先检查是否包含聚合列
-  if (has_aggregation_) {
-    LOG_WARN("Cannot update view with aggregation");
+  if (has_aggregation_ || has_arithmetic_) {
+    LOG_WARN("Cannot update view with aggregation or arithmetic");
     return RC::INVALID_ARGUMENT;
   }
 
@@ -277,8 +285,8 @@ RC View::check_deletable() const
   }
 
   // 返回错误信息，帮助诊断为什么不能删除
-  if (has_aggregation_) {
-    LOG_WARN("Cannot delete from view with aggregation");
+  if (has_aggregation_ || has_arithmetic_) {
+    LOG_WARN("Cannot delete from view with aggregation or arithmetic");
     return RC::INVALID_ARGUMENT;
   }
 
