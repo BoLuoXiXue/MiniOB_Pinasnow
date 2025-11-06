@@ -138,7 +138,7 @@ RC View::init(const string &view_name, const vector<string> &column_names, const
   // 1. 不包含聚合列
   // 2. 只涉及一个表或一个可删除的视图
   is_deletable_ = false;
-  if (!(has_aggregation_ || has_arithmetic_)) {
+  if (!has_aggregation_) {
     if (base_tables_.size() == 1 && base_views_.empty()) {
       // 只依赖一个表
       is_deletable_ = true;
@@ -161,13 +161,12 @@ RC View::init(const string &view_name, const vector<string> &column_names, const
 bool View::is_updatable() const
 {
   // 只检查是否包含聚合列
-  // 包含聚合列和计算列的视图都不可更新
-  return !(has_aggregation_ || has_arithmetic_);
+  return !(has_aggregation_ );
 }
 
 RC View::check_insertable(const vector<string> &field_names, Table *&target_table) const
 {
-  // 1. 首先检查是否包含聚合列
+  // 1. 首先检查是否包含聚合列和计算列，只有插入不允许包含计算列，其他都允许
   if (has_aggregation_ || has_arithmetic_) {
     LOG_WARN("Cannot insert into view with aggregation or arithmetic");
     return RC::INVALID_ARGUMENT;
@@ -200,8 +199,7 @@ RC View::check_insertable(const vector<string> &field_names, Table *&target_tabl
     Table              *mapped_table = mapping.first;
     const FieldMeta    *mapped_field = mapping.second;
 
-    // 如果无法映射到基表字段，说明是计算列
-    // 注意：包含计算列的视图仍然允许对能映射的列进行插入
+    // 如果无法映射到基表字段则不能插入
     if (mapped_table == nullptr || mapped_field == nullptr) {
       LOG_WARN("Cannot insert into view: field '%s' is not a simple table field (may be computed)", field_name.c_str());
       return RC::INVALID_ARGUMENT;
@@ -227,8 +225,8 @@ RC View::check_insertable(const vector<string> &field_names, Table *&target_tabl
 RC View::check_updatable_columns(const vector<string> &column_names, Table *&target_table) const
 {
   // 1. 首先检查是否包含聚合列
-  if (has_aggregation_ || has_arithmetic_) {
-    LOG_WARN("Cannot update view with aggregation or arithmetic");
+  if (has_aggregation_) {
+    LOG_WARN("Cannot update view with aggregation");
     return RC::INVALID_ARGUMENT;
   }
 
@@ -285,8 +283,8 @@ RC View::check_deletable() const
   }
 
   // 返回错误信息，帮助诊断为什么不能删除
-  if (has_aggregation_ || has_arithmetic_) {
-    LOG_WARN("Cannot delete from view with aggregation or arithmetic");
+  if (has_aggregation_ ) {
+    LOG_WARN("Cannot delete from view with aggregation");
     return RC::INVALID_ARGUMENT;
   }
 
