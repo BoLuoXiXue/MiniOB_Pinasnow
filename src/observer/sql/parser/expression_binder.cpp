@@ -484,7 +484,7 @@ RC ExpressionBinder::bind_arithmetic_expression(
   if (right.get() != right_expr.get()) {
     right_expr.reset(right.release());
   }
-
+  
   bound_expressions.emplace_back(std::move(expr));
   return RC::SUCCESS;
 }
@@ -576,6 +576,7 @@ RC ExpressionBinder::bind_aggregate_expression(
 
   auto aggregate_expr = make_unique<AggregateExpr>(aggregate_type, std::move(child_expr));
   aggregate_expr->set_name(unbound_aggregate_expr->name());
+  aggregate_expr->set_alias(unbound_aggregate_expr->alias());
   // 检查聚合表达式是否合法
   rc = check_aggregate_expression(*aggregate_expr);
   if (OB_FAIL(rc)) {
@@ -694,126 +695,3 @@ RC ExpressionBinder::bind_valuelist_expression(
   bound_expressions.emplace_back(std::move(value_list_expr));
   return RC::SUCCESS;
 }
-
-// /**
-//  * @brief 检查子查询是否为关联子查询
-//  * @details 遍历子查询的所有表达式，检查是否引用了外层查询的表
-//  */
-// bool check_if_correlated_subquery(SelectStmt *select_stmt, BinderContext &outer_context)
-// {
-//   // 获取子查询的所有表
-//   const vector<Table *> &sub_tables = select_stmt->tables();
-//   unordered_set<string>  sub_table_names;
-//   for (Table *table : sub_tables) {
-//     sub_table_names.insert(table->name());
-//   }
-
-//   // 检查所有表达式中的字段是否引用了外层的表
-//   function<bool(Expression *)> check_field_reference = [&](Expression *expr) -> bool {
-//     if (expr->type() == ExprType::FIELD) {
-//       FieldExpr  *field_expr = static_cast<FieldExpr *>(expr);
-//       const char *table_name = field_expr->table_name();
-
-//       // 如果字段引用的表不在子查询的表列表中，则检查是否在外层查询中
-//       if (sub_table_names.find(table_name) == sub_table_names.end()) {
-//         Table *outer_table = outer_context.find_table(table_name);
-//         if (outer_table != nullptr) {
-//           // 找到了外层的表，说明是关联子查询
-//           return true;
-//         }
-//       }
-//     }
-//     return false;
-//   };
-
-//   // 遍历 WHERE 子句的表达式
-//   if (select_stmt->filter_stmt() != nullptr) {
-//     for (FilterUnit *unit : select_stmt->filter_stmt()->filter_units()) {
-//       if (check_expression_tree(unit->left().get(), check_field_reference) ||
-//           check_expression_tree(unit->right().get(), check_field_reference)) {
-//         return true;
-//       }
-//     }
-//   }
-
-//   // 遍历 SELECT 列表的表达式
-//   for (auto &expr : select_stmt->query_expressions()) {
-//     if (check_expression_tree(expr.get(), check_field_reference)) {
-//       return true;
-//     }
-//   }
-
-//   // 遍历 GROUP BY 表达式
-//   for (auto &expr : select_stmt->group_by()) {
-//     if (check_expression_tree(expr.get(), check_field_reference)) {
-//       return true;
-//     }
-//   }
-
-//   // 遍历 HAVING 表达式
-//   if (select_stmt->having_filter_stmt() != nullptr) {
-//     for (FilterUnit *unit : select_stmt->having_filter_stmt()->filter_units()) {
-//       if (check_expression_tree(unit->left().get(), check_field_reference) ||
-//           check_expression_tree(unit->right().get(), check_field_reference)) {
-//         return true;
-//       }
-//     }
-//   }
-
-//   return false;
-// }
-
-// /**
-//  * @brief 遍历表达式树，对每个节点应用检查函数
-//  */
-// bool check_expression_tree(Expression *expr, function<bool(Expression *)> check_func)
-// {
-//   if (nullptr == expr) {
-//     return false;
-//   }
-
-//   // 先检查当前节点
-//   if (check_func(expr)) {
-//     return true;
-//   }
-
-//   // 递归检查子节点
-//   switch (expr->type()) {
-//     case ExprType::CAST: {
-//       CastExpr *cast_expr = static_cast<CastExpr *>(expr);
-//       return check_expression_tree(cast_expr->child().get(), check_func);
-//     }
-//     case ExprType::COMPARISON: {
-//       ComparisonExpr *comp_expr = static_cast<ComparisonExpr *>(expr);
-//       return check_expression_tree(comp_expr->left().get(), check_func) ||
-//              check_expression_tree(comp_expr->right().get(), check_func);
-//     }
-//     case ExprType::CONJUNCTION: {
-//       ConjunctionExpr *conj_expr = static_cast<ConjunctionExpr *>(expr);
-//       for (auto &child : conj_expr->children()) {
-//         if (check_expression_tree(child.get(), check_func)) {
-//           return true;
-//         }
-//       }
-//       return false;
-//     }
-//     case ExprType::ARITHMETIC: {
-//       ArithmeticExpr *arith_expr = static_cast<ArithmeticExpr *>(expr);
-//       return check_expression_tree(arith_expr->left().get(), check_func) ||
-//              (arith_expr->right() && check_expression_tree(arith_expr->right().get(), check_func));
-//     }
-//     case ExprType::AGGREGATION: {
-//       AggregateExpr *agg_expr = static_cast<AggregateExpr *>(expr);
-//       return check_expression_tree(agg_expr->child().get(), check_func);
-//     }
-//     case ExprType::FUNCTION: {
-//       FunctionExpr *func_expr = static_cast<FunctionExpr *>(expr);
-//       return check_expression_tree(func_expr->child().get(), check_func);
-//     }
-//     case ExprType::SUBQUERY: {
-//       // 子查询内部的字段引用不影响当前层的关联判断
-//       return false;
-//     }
-//     default: return false;
-//   }
-// }
