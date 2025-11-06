@@ -83,12 +83,16 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
         
         // 获取视图的第一个基础表(用于 table_alias_vec,FilterStmt 需要)
         const auto &base_tables = view->base_tables();
+        // 若是嵌套视图，这里没有基础表，不应该报错，传给 filter 的 default_table 目前实际上没有作用
         if (base_tables.empty()) {
           LOG_WARN("view has no base tables. view=%s", table_name);
-          return RC::INTERNAL;
+          table = nullptr;
+          // 继续后续的表处理逻辑
         }
-        table = base_tables[0];
-        
+        else {
+          table = base_tables[0];
+        }
+
         // 将视图名和基础表加入 table_alias_vec,FilterStmt 会根据名字查找视图
         table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
         LOG_INFO("Querying view %s", table_name);

@@ -74,44 +74,6 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
   return rc;
 }
 
-// 使用表达式绑定来获取字段所属的表和字段元信息，替代此函数
-// RC get_table_and_field(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
-//     const RelAttrSqlNode &attr, Table *&table, const FieldMeta *&field)
-// {
-//   if (common::is_blank(attr.relation_name.c_str())) {
-//     // 条件字段中，没有指定表名，使用默认表
-//     // 注意，目前的实现中，只有单表查询才能省略字段的表名，否则是错误的（可见 expression_binder.cpp 中 unbound_field_expr 的处理），所以这里新增一个判断
-//     if(tables->size() > 1) {
-//       LOG_INFO("cannot determine table for attribute in filter: %s", attr.attribute_name.c_str());
-//       return RC::SCHEMA_TABLE_NOT_EXIST;
-//     }
-//     table = default_table;
-
-//   } else if (nullptr != tables) {
-//     // 指定了表名，并且提供了表名到表的映射，从映射中查找对应的表
-//     auto iter = tables->find(attr.relation_name);
-//     if (iter != tables->end()) {
-//       table = iter->second;
-//     }
-//   } else {
-//     // 情况3：指定了表名，但没有提供表映射，直接从数据库查找
-//     table = db->find_table(attr.relation_name.c_str());
-//   }
-//   if (nullptr == table) {
-//     LOG_WARN("No such table: attr.relation_name: %s", attr.relation_name.c_str());
-//     return RC::SCHEMA_TABLE_NOT_EXIST;
-//   }
-
-//   field = table->table_meta().field(attr.attribute_name.c_str());
-//   if (nullptr == field) {
-//     LOG_WARN("no such field in table: table %s, field %s", table->name(), attr.attribute_name.c_str());
-//     table = nullptr;
-//     return RC::SCHEMA_FIELD_NOT_EXIST;
-//   }
-
-//   return RC::SUCCESS;
-// }
-
 RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<RelationWithAlias, Table *>> *tables, ConditionSqlNode &condition, FilterUnit *&filter_unit, BinderContext *outer_context, bool is_having)
 {
   RC rc = RC::SUCCESS;

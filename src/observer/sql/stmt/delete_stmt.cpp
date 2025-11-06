@@ -54,6 +54,7 @@ RC DeleteStmt::create(Db *db, DeleteSqlNode &delete_sql, Stmt *&stmt)
       }
       
       // 使用视图的基础表
+      // 不考虑嵌套视图更新，直接使用第一个基础表
       const auto &base_tables = view->base_tables();
       if (base_tables.empty()) {
         LOG_WARN("view has no base tables. view=%s", table_name);

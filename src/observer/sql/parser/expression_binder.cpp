@@ -191,6 +191,23 @@ RC ExpressionBinder::bind_star_expression(
   for (Table *table : tables_to_wildcard) {
     wildcard_fields(table, bound_expressions);
   }
+
+  // 处理表别名
+  for (const auto &pair : context_.table_alias_map()) {
+    const string &alias = pair.first;
+    const string &real_name = pair.second;
+
+    // 查找刚才添加的字段，设置表别名
+    for (const auto &expr_ptr : bound_expressions) {
+      if (expr_ptr->type() == ExprType::FIELD) {
+        auto field_expr = static_cast<FieldExpr *>(expr_ptr.get());
+        const char *table_name = field_expr->table_name();
+        if (table_name != nullptr && 0 == strcasecmp(table_name, real_name.c_str())) {
+          field_expr->set_table_alias(alias);
+        }
+      }
+    }
+  }
   
   // 处理视图的通配符
   for (View *view : views_to_wildcard) {
@@ -247,6 +264,14 @@ RC ExpressionBinder::bind_unbound_field_expression(
     if (table == nullptr && view == nullptr) {
       LOG_INFO("no such field in any table or view: %s", field_name);
       return RC::SCHEMA_FIELD_MISSING;
+    }
+
+    // 查看找到的表有没有别名
+    for (const auto &pair : context_.table_alias_map()) {
+      if (0 == strcasecmp(pair.second.c_str(), table->name())) {
+        original_table_name = pair.first;  // 使用别名
+        break;
+      }
     }
   } else {
     // 保存原始表名（可能是别名）
