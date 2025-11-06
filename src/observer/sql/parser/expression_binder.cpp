@@ -217,17 +217,30 @@ RC ExpressionBinder::bind_unbound_field_expression(
   View *view = nullptr;
   
   if (is_blank(table_name)) {
-    // 当前不允许在多表/多视图查询中省略字段的表名/视图名
-    int total_relations = context_.query_tables().size() + context_.query_views().size();
-    if (total_relations != 1) {
-      LOG_INFO("cannot determine table or view for field: %s", field_name);
-      return RC::SCHEMA_TABLE_NOT_EXIST;
+    // 从 query_tables 中按顺序查找该字段，外来的 table 会在 query_tables 的后面，所以这里优先使用本查询的 table
+    for (Table *t : context_.query_tables()) {
+      const FieldMeta *field_meta = t->table_meta().field(field_name);
+      if (field_meta != nullptr) {
+        table = t;
+        break;
+      }
     }
-
-    if (!context_.query_tables().empty()) {
-      table = context_.query_tables()[0];
-    } else if (!context_.query_views().empty()) {
-      view = context_.query_views()[0];
+    
+    // 如果在表中没有找到，再从 query_views 中按顺序查找该字段
+    if (table == nullptr) {
+      for (View *v : context_.query_views()) {
+        int column_index = v->find_column_index(field_name);
+        if (column_index >= 0) {
+          view = v;
+          break;
+        }
+      }
+    }
+    
+    // 如果在表和视图中都没有找到该字段
+    if (table == nullptr && view == nullptr) {
+      LOG_INFO("no such field in any table or view: %s", field_name);
+      return RC::SCHEMA_FIELD_MISSING;
     }
   } else {
     // 先尝试查找表

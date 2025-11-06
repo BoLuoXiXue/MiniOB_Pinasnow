@@ -45,13 +45,17 @@ public:
   }
   
   // 新增：添加视图别名映射
-  RC add_view_alias(const string &view_name, const string &alias_name)
+  RC add_view_alias(const string &view_name, const string &alias_name, bool is_subquery = false)
   {
-    if(alias_name.empty()) {
+    if (alias_name.empty()) {
       return RC::SUCCESS;
     }
-    if(view_alias_map_.count(alias_name) > 0) {
-      return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+    if (view_alias_map_.count(alias_name) > 0) {
+      // 已存在该别名，说明有重复别名，若不是子查询则报错，若是子查询，则使用子查询别名，不使用外层别名，返回成功
+      if (!is_subquery)
+        return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+      else
+        return RC::SUCCESS;
     }
     view_alias_map_[alias_name] = view_name;
     return RC::SUCCESS;

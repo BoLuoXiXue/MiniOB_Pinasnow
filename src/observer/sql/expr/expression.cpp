@@ -278,6 +278,11 @@ RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &re
 // 在比较表达式简化规则中调用，若返回 SUCCESS 意味着该表达式可以使用确定的 true 或 false 值代替
 RC ComparisonExpr::try_get_value(Value &cell) const
 {
+  if(left_ == nullptr || right_ == nullptr) {
+    LOG_WARN("left or right expression is null");
+    return RC::INVALID_ARGUMENT;
+  }
+  
   // 检查左表达式
   if (left_->type() == ExprType::VALUE) {
     ValueExpr *left_value_expr = static_cast<ValueExpr *>(left_.get());

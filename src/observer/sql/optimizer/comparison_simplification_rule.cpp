@@ -19,6 +19,11 @@ See the Mulan PSL v2 for more details. */
 RC ComparisonSimplificationRule::rewrite(unique_ptr<Expression> &expr, bool &change_made)
 {
   RC rc = RC::SUCCESS;
+  // 如 exists 子查询，左表达式可以为空
+  if(expr == nullptr) {
+    LOG_WARN("expression is null");
+    return rc;
+  }
 
   change_made = false;
   if (expr->type() == ExprType::COMPARISON) {

@@ -64,6 +64,11 @@ RC ExpressionRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &change_m
 RC ExpressionRewriter::rewrite_expression(unique_ptr<Expression> &expr, bool &change_made)
 {
   RC rc = RC::SUCCESS;
+  // 如 exists 子查询，左表达式可以为空
+  if (expr == nullptr) {
+    LOG_WARN("expression is null");
+    return rc;
+  }
 
   change_made = false;
   for (unique_ptr<ExpressionRewriteRule> &rule : expr_rewrite_rules_) {

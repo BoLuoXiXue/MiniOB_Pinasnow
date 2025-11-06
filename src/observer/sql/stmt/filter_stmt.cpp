@@ -123,9 +123,9 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
     return RC::INVALID_ARGUMENT;
   }
 
-  // 检查表达式是否存在
-  if (!condition.left_expr || !condition.right_expr) {
-    LOG_WARN("left or right expression is null");
+  // 检查表达式是否存在，左表达式允许为空（比如 exists 子查询）
+  if (!condition.right_expr) {
+    LOG_WARN("right expression is null");
     return RC::INVALID_ARGUMENT;
   }
 
@@ -168,7 +168,18 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
       binder_context.add_table(table);
     }
     for (const auto &alias_pair : outer_context->table_alias_map()) {
-      binder_context.add_table_alias(alias_pair.second, alias_pair.first);
+      rc = binder_context.add_table_alias(alias_pair.second, alias_pair.first, true);
+    }
+    for (View *view : outer_context->query_views()) {
+      binder_context.add_view(view);
+    }
+    for (const auto &alias_pair : outer_context->view_alias_map()) {
+      rc = binder_context.add_view_alias(alias_pair.second, alias_pair.first, true);
+    }
+    if(rc != RC::SUCCESS) {
+      LOG_WARN("failed to add table/view alias from outer context. rc=%s", strrc(rc));
+      delete filter_unit;
+      return rc;
     }
   }
 

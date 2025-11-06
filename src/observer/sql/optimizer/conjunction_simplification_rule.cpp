@@ -29,7 +29,7 @@ RC try_to_get_bool_constant(unique_ptr<Expression> &expr, bool &constant_value)
 RC ConjunctionSimplificationRule::rewrite(unique_ptr<Expression> &expr, bool &change_made)
 {
   RC rc = RC::SUCCESS;
-  if (expr->type() != ExprType::CONJUNCTION) {
+  if (expr == nullptr || expr->type() != ExprType::CONJUNCTION) {
     return rc;
   }
 

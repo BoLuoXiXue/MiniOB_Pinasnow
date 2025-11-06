@@ -119,6 +119,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   }
 
   if (outer_context != nullptr) {
+    RC rc = RC::SUCCESS;
     // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息和视图信息
     // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
     for (Table *table : outer_context->query_tables()) {
@@ -128,7 +129,14 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
       binder_context.add_view(view);
     }
     for(const auto &entry : outer_context->table_alias_map()) {
-      binder_context.add_table_alias(entry.second, entry.first);
+      rc = binder_context.add_table_alias(entry.second, entry.first, true);
+    }
+    for(const auto &entry : outer_context->view_alias_map()) {
+      rc = binder_context.add_view_alias(entry.second, entry.first, true);
+    }
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to inherit outer context aliases. rc=%s", strrc(rc));
+      return rc;
     }
   }
 

@@ -473,7 +473,7 @@ attr_def_list:
 opt_null_def:
     /* empty */
     {
-      $$ = 0; // 默认为 0 (false)，即不允许为 NULL，这是22年题目的要求
+      $$ = 1; // 默认为 1 (true)，即允许为 NULL，适配 mysql 的默认行为
     }
     | NULL_T
     {
