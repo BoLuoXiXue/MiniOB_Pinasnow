@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression_iterator.h"
 #include "sql/stmt/select_stmt.h"
 #include "sql/stmt/filter_stmt.h"
+#include "storage/view/view.h"
 
 using namespace common;
 
@@ -37,6 +38,26 @@ Table *BinderContext::find_table(const char *table_name) const
 
   auto iter = ranges::find_if(query_tables_, pred);
   if (iter == query_tables_.end()) {
+    return nullptr;
+  }
+  return *iter;
+}
+
+View *BinderContext::find_view(const char *view_name) const
+{
+  // 若传入的 view_name 是别名，则替换为真实视图名
+  if(table_alias_map_.count(view_name)) {
+    view_name = table_alias_map_.at(view_name).c_str();
+  }
+
+  // 定义查找谓词，会捕获 view_name 参数
+  auto pred = [view_name](View *view) {
+    // 不区分大小写的字符串比较
+    return 0 == strcasecmp(view_name, view->name().c_str());
+  };
+
+  auto iter = ranges::find_if(query_views_, pred);
+  if (iter == query_views_.end()) {
     return nullptr;
   }
   return *iter;
@@ -87,6 +108,11 @@ RC ExpressionBinder::bind_expression(unique_ptr<Expression> &expr, vector<unique
       return bind_value_expression(expr, bound_expressions);
     } break;
 
+    case ExprType::VALUE_LIST: {
+      // 值列表表达式不需要绑定，直接添加到结果中
+      return bind_valuelist_expression(expr, bound_expressions);
+    } break;
+
     case ExprType::CAST: {
       return bind_cast_expression(expr, bound_expressions);
     } break;
@@ -129,23 +155,46 @@ RC ExpressionBinder::bind_star_expression(
   auto star_expr = static_cast<StarExpr *>(expr.get());
 
   vector<Table *> tables_to_wildcard;
+  vector<View *> views_to_wildcard;
 
-  const char *table_name = star_expr->table_name();
-  if (!is_blank(table_name) && 0 != strcmp(table_name, "*")) {
-    Table *table = context_.find_table(table_name);
-    if (nullptr == table) {
-      LOG_INFO("no such table in from list: %s", table_name);
-      return RC::SCHEMA_TABLE_NOT_EXIST;
+  const char *relation_name = star_expr->table_name();
+  if (!is_blank(relation_name) && 0 != strcmp(relation_name, "*")) {
+    // 尝试查找表
+    Table *table = context_.find_table(relation_name);
+    if (table != nullptr) {
+      tables_to_wildcard.push_back(table);
+    } else {
+      // 尝试查找视图
+      View *view = context_.find_view(relation_name);
+      if (view != nullptr) {
+        views_to_wildcard.push_back(view);
+      } else {
+        LOG_INFO("no such table or view in from list: %s", relation_name);
+        return RC::SCHEMA_TABLE_NOT_EXIST;
+      }
     }
-
-    tables_to_wildcard.push_back(table);
   } else {
+    // 展开所有表和视图
     const vector<Table *> &all_tables = context_.query_tables();
     tables_to_wildcard.insert(tables_to_wildcard.end(), all_tables.begin(), all_tables.end());
+    
+    const vector<View *> &all_views = context_.query_views();
+    views_to_wildcard.insert(views_to_wildcard.end(), all_views.begin(), all_views.end());
   }
 
+  // 处理表的通配符
   for (Table *table : tables_to_wildcard) {
     wildcard_fields(table, bound_expressions);
+  }
+  
+  // 处理视图的通配符
+  for (View *view : views_to_wildcard) {
+    const vector<string> &column_names = view->column_names();
+    for (size_t i = 0; i < column_names.size(); i++) {
+      FieldExpr *field_expr = new FieldExpr(view, static_cast<int>(i), column_names[i]);
+      field_expr->set_name(column_names[i]);
+      bound_expressions.emplace_back(field_expr);
+    }
   }
 
   return RC::SUCCESS;
@@ -163,37 +212,74 @@ RC ExpressionBinder::bind_unbound_field_expression(
   const char *table_name = unbound_field_expr->table_name();
   const char *field_name = unbound_field_expr->field_name();
 
+  // 先尝试查找表
   Table *table = nullptr;
+  View *view = nullptr;
+  
   if (is_blank(table_name)) {
-    // 当前不允许在多表查询中省略字段的表名
-    if (context_.query_tables().size() != 1) {
-      LOG_INFO("cannot determine table for field: %s", field_name);
+    // 当前不允许在多表/多视图查询中省略字段的表名/视图名
+    int total_relations = context_.query_tables().size() + context_.query_views().size();
+    if (total_relations != 1) {
+      LOG_INFO("cannot determine table or view for field: %s", field_name);
       return RC::SCHEMA_TABLE_NOT_EXIST;
     }
 
-    table = context_.query_tables()[0];
+    if (!context_.query_tables().empty()) {
+      table = context_.query_tables()[0];
+    } else if (!context_.query_views().empty()) {
+      view = context_.query_views()[0];
+    }
   } else {
+    // 先尝试查找表
     table = context_.find_table(table_name);
     if (nullptr == table) {
-      LOG_INFO("no such table in from list: %s", table_name);
-      return RC::SCHEMA_TABLE_NOT_EXIST;
+      // 如果不是表，尝试查找视图
+      view = context_.find_view(table_name);
+      if (nullptr == view) {
+        LOG_INFO("no such table or view in from list: %s", table_name);
+        return RC::SCHEMA_TABLE_NOT_EXIST;
+      }
     }
   }
 
+  // 处理通配符 *
   if (0 == strcmp(field_name, "*")) {
-    wildcard_fields(table, bound_expressions);
-  } else {
-    const FieldMeta *field_meta = table->table_meta().field(field_name);
-    // 注意这里检测了字段是否在表中存在
-    if (nullptr == field_meta) {
-      LOG_INFO("no such field in table: %s.%s", table_name, field_name);
-      return RC::SCHEMA_FIELD_MISSING;
+    if (table != nullptr) {
+      wildcard_fields(table, bound_expressions);
+    } else if (view != nullptr) {
+      // 处理视图的通配符：展开视图的所有列
+      const vector<string> &column_names = view->column_names();
+      for (size_t i = 0; i < column_names.size(); i++) {
+        FieldExpr *field_expr = new FieldExpr(view, static_cast<int>(i), column_names[i]);
+        field_expr->set_name(column_names[i]);
+        bound_expressions.emplace_back(field_expr);
+      }
     }
+  } else {
+    // 处理具体字段
+    if (table != nullptr) {
+      const FieldMeta *field_meta = table->table_meta().field(field_name);
+      if (nullptr == field_meta) {
+        LOG_INFO("no such field in table: %s.%s", table_name, field_name);
+        return RC::SCHEMA_FIELD_MISSING;
+      }
 
-    Field      field(table, field_meta);
-    FieldExpr *field_expr = new FieldExpr(field);
-    field_expr->set_name(field_name);
-    bound_expressions.emplace_back(field_expr);
+      Field      field(table, field_meta);
+      FieldExpr *field_expr = new FieldExpr(field);
+      field_expr->set_name(field_name);
+      bound_expressions.emplace_back(field_expr);
+    } else if (view != nullptr) {
+      // 在视图中查找字段
+      int column_index = view->find_column_index(field_name);
+      if (column_index < 0) {
+        LOG_INFO("no such field in view: %s.%s", table_name, field_name);
+        return RC::SCHEMA_FIELD_MISSING;
+      }
+
+      FieldExpr *field_expr = new FieldExpr(view, column_index, field_name);
+      field_expr->set_name(field_name);
+      bound_expressions.emplace_back(field_expr);
+    }
   }
 
   return RC::SUCCESS;
@@ -578,6 +664,13 @@ RC ExpressionBinder::bind_function_expression(
   // }
 
   bound_expressions.emplace_back(std::move(expr));
+  return RC::SUCCESS;
+}
+
+RC ExpressionBinder::bind_valuelist_expression(
+    unique_ptr<Expression> &value_list_expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  bound_expressions.emplace_back(std::move(value_list_expr));
   return RC::SUCCESS;
 }
 

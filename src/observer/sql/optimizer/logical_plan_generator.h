@@ -28,6 +28,7 @@ class UpdateStmt;
 class UnionStmt;
 class ExplainStmt;
 class LogicalOperator;
+class ViewGetLogicalOperator;
 class ConjunctionExpr; // 用于创建过滤条件表达式
 
 class LogicalPlanGenerator

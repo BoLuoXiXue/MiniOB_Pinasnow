@@ -27,9 +27,11 @@ See the Mulan PSL v2 for more details. */
 #include "oblsm/include/ob_lsm.h"
 
 class Table;
+class View;
 class LogHandler;
 class BufferPoolManager;
 class TrxKit;
+class SelectStmt;
 
 /**
  * @brief 一个DB实例负责管理一批表
@@ -84,6 +86,25 @@ public:
    * @brief 根据表ID查找表
    */
   Table *find_table(int32_t table_id) const;
+
+  /**
+   * @brief 创建一个视图
+   * @param view_name 视图名称
+   * @param column_names 视图列名列表（可选）
+   * @param select_sql SELECT 语句的语法树节点
+   */
+  RC create_view(const char *view_name, const vector<string> &column_names, const SelectStmt &select_sql);
+
+  /**
+   * @brief 删除一个视图
+   * @param view_name 视图名称
+   */
+  RC drop_view(const char *view_name);
+
+  /**
+   * @brief 根据视图名查找视图
+   */
+  View *find_view(const char *view_name) const;
 
   /// @brief 当前数据库的名称
   const char *name() const;
@@ -143,6 +164,7 @@ private:
   string                         name_;                 ///< 数据库名称
   string                         path_;                 ///< 数据库文件存放的目录
   unordered_map<string, Table *> opened_tables_;        ///< 当前所有打开的表
+  unordered_map<string, View *>  views_;                ///< 当前数据库的所有视图
   unique_ptr<BufferPoolManager>  buffer_pool_manager_;  ///< 当前数据库的buffer pool管理器
   unique_ptr<LogHandler>         log_handler_;          ///< 当前数据库的日志处理器
   unique_ptr<TrxKit>             trx_kit_;              ///< 当前数据库的事务管理器

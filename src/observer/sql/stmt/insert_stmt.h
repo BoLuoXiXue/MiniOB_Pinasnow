@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details. */
 
 class Table;
 class Db;
+class View;
 
 /**
  * @brief 插入语句
@@ -28,7 +29,7 @@ class InsertStmt : public Stmt
 {
 public:
   InsertStmt() = default;
-  InsertStmt(Table *table, const Value *values, int value_amount);
+  InsertStmt(Table *table, vector<Value> &&values);
 
   StmtType type() const override { return StmtType::INSERT; }
 
@@ -37,11 +38,27 @@ public:
 
 public:
   Table       *table() const { return table_; }
-  const Value *values() const { return values_; }
-  int          value_amount() const { return value_amount_; }
+  const Value *values() const { return values_.data(); }
+  int          value_amount() const { return static_cast<int>(values_.size()); }
 
 private:
-  Table       *table_        = nullptr;
-  const Value *values_       = nullptr;
-  int          value_amount_ = 0;
+  /**
+   * @brief 构造按表结构顺序排列的值数组，并为未指定字段填充 NULL
+   * @param table 目标表
+   * @param view 目标视图（如果有）
+   * @param field_names 字段名列表
+   * @param input_values 用户提供的值列表
+   * @param ordered_values [out] 输出排序后的值数组
+   * @return RC::SUCCESS 表示成功，否则返回错误码
+   */
+  static RC build_ordered_values(
+      Table *table,
+      View *view,
+      const vector<string> &field_names,
+      const vector<Value> &input_values,
+      vector<Value> &ordered_values);
+
+private:
+  Table        *table_ = nullptr;
+  vector<Value> values_;  ///< 插入的值（已按表结构顺序排列）
 };

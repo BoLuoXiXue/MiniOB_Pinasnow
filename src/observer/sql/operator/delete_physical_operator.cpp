@@ -40,8 +40,15 @@ RC DeletePhysicalOperator::open(Trx *trx)
       return rc;
     }
 
-    RowTuple *row_tuple = static_cast<RowTuple *>(tuple);
-    Record   &record    = row_tuple->record();
+    // 从 tuple 中递归查找对应表的 RowTuple
+    RowTuple *row_tuple = Tuple::find_row_tuple(tuple, table_);
+    if (nullptr == row_tuple) {
+      LOG_WARN("Failed to find RowTuple for table %s in the tuple structure", table_->name());
+      child->close();
+      return RC::INTERNAL;
+    }
+
+    Record &record = row_tuple->record();
     records_.emplace_back(std::move(record));
   }
 

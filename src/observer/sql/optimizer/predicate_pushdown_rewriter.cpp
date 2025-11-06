@@ -17,6 +17,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/operator/logical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
+#include "sql/operator/view_get_logical_operator.h"
 
 RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &change_made)
 {
@@ -29,32 +30,35 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
     return rc;
   }
   
-  // 只对 Predicate 下的 TableGet 算子的情况进行改写
+  // 对 Predicate 下的 TableGet 或 ViewGet 算子进行改写
   unique_ptr<LogicalOperator> &child_oper = oper->children().front();
-  if (child_oper->type() != LogicalOperatorType::TABLE_GET) {
+  if (child_oper->type() != LogicalOperatorType::TABLE_GET && 
+      child_oper->type() != LogicalOperatorType::VIEW_GET) {
     return rc;
   }
-
-  auto table_get_oper = static_cast<TableGetLogicalOperator *>(child_oper.get());
 
   vector<unique_ptr<Expression>> &predicate_oper_exprs = oper->expressions();
   if (predicate_oper_exprs.size() != 1) {
     return rc;
   }
 
-  unique_ptr<Expression>             &predicate_expr = predicate_oper_exprs.front();
-  // 递归判断 predicate_expr 中的表达式，哪些可以下放到 table get 算子
+  unique_ptr<Expression> &predicate_expr = predicate_oper_exprs.front();
+  // 递归判断 predicate_expr 中的表达式，哪些可以下放到 table get 或 view get 算子
   vector<unique_ptr<Expression>> pushdown_exprs;
   rc = get_exprs_can_pushdown(predicate_expr, pushdown_exprs);
+  // 注意 or 不进行下推，但不能返回错误
   if (rc != RC::SUCCESS) {
-    LOG_WARN("failed to get exprs can pushdown. rc=%s", strrc(rc));
-    return rc;
+    if(rc != RC::UNIMPLEMENTED){
+      LOG_WARN("failed to get exprs can pushdown. rc=%s", strrc(rc));
+      return rc;
+    }
+    rc = RC::SUCCESS;
   }
 
   if (!predicate_expr || is_empty_predicate(predicate_expr)) {
     // 所有的表达式都下推到了下层算子
     // 这个predicate operator其实就可以不要了。但是这里没办法删除，弄一个空的表达式吧
-    LOG_TRACE("all expressions of predicate operator were pushdown to table get operator, then make a fake one");
+    LOG_TRACE("all expressions of predicate operator were pushdown to get operator, then make a fake one");
 
     Value value((bool)true);
     predicate_expr = unique_ptr<Expression>(new ValueExpr(value));
@@ -62,7 +66,13 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
 
   if (!pushdown_exprs.empty()) {
     change_made = true;
-    table_get_oper->set_predicates(std::move(pushdown_exprs));
+    if (child_oper->type() == LogicalOperatorType::TABLE_GET) {
+      auto table_get_oper = static_cast<TableGetLogicalOperator *>(child_oper.get());
+      table_get_oper->set_predicates(std::move(pushdown_exprs));
+    } else {  // VIEW_GET
+      auto view_get_oper = static_cast<ViewGetLogicalOperator *>(child_oper.get());
+      view_get_oper->set_predicates(std::move(pushdown_exprs));
+    }
   }
   return rc;
 }

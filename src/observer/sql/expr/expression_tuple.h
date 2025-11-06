@@ -27,7 +27,18 @@ public:
   ExpressionTuple(const vector<ExprPointerType> &expressions) : expressions_(expressions) {}
   virtual ~ExpressionTuple() = default;
 
+  TupleType tuple_type() const override { return TupleType::EXPRESSION; }
+
   void set_tuple(const Tuple *tuple) { child_tuple_ = tuple; }
+
+  const Tuple *get_child_tuple() const { return child_tuple_; }
+
+  void get_child_tuples(vector<Tuple *> &child_tuples) const override
+  {
+    if (child_tuple_ != nullptr) {
+      child_tuples.push_back(const_cast<Tuple *>(child_tuple_));
+    }
+  }
 
   int cell_num() const override { return static_cast<int>(expressions_.size()); }
 
@@ -53,6 +64,7 @@ public:
     return RC::SUCCESS;
   }
 
+  // 除了 tuple 调用子 tuple 的该函数，就只有两种表达式会调用 find_cell 方法，一种是 field_expr，另一种是 aggregate_expr
   RC find_cell(const TupleCellSpec &spec, Value &cell) const override
   {
     RC rc = RC::SUCCESS;
@@ -63,9 +75,14 @@ public:
       }
     }
 
+    // 对于无法在子 tuple 中找到的 cell，再在表达式列表中通过别名查找对应的表达式，然后通过表达式的 get_value 函数使用表达式的信息(name 或者 alias)来查找值，相当于换一层马甲在子 tuple 找值
     rc = RC::NOTFOUND;
     for (const ExprPointerType &expression : expressions_) {
-      if (0 == strcmp(spec.alias(), expression->name())) {
+      // 视图替换了表达式的 alias，这里先匹配 alias ，再匹配 name
+      if (0 == strcmp(spec.alias(), expression->alias())) {
+        rc = get_value(expression, cell);
+        break;
+      } else if (0 == strcmp(spec.alias(), expression->name())) {
         rc = get_value(expression, cell);
         break;
       }

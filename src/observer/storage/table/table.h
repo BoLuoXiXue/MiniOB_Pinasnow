@@ -135,12 +135,19 @@ public:
 
   /**
    * @brief 可以在页面锁保护的情况下访问记录
-   * @details 当前是在事务中访问记录，为了提供一个“原子性”的访问模式
+   * @details 当前是在事务中访问记录，为了提供一个"原子性"的访问模式
    * @param rid
    * @param visitor
    * @return RC
    */
   RC visit_record(const RID &rid, function<bool(Record &)> visitor);
+
+  /**
+   * @brief 检查指定的字段列表是否可以插入
+   * @param field_names 要插入的字段名列表
+   * @return RC::SUCCESS 表示可以插入，否则返回错误码
+   */
+  RC check_insert_fields(const vector<string> &field_names) const;
 
   TableEngine* engine() const { return engine_.get(); }
 

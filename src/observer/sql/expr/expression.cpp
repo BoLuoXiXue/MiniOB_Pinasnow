@@ -22,11 +22,13 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/physical_operator.h"
 #include "sql/operator/project_physical_operator.h"
 #include "sql/operator/project_logical_operator.h"
+#include "storage/view/view.h"
 
 using namespace std;
 
 RC FieldExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  // 注意在 TupleCellSpec 的构造函数中会创建 alias = table_name.field_name
   return tuple.find_cell(TupleCellSpec(table_name(), field_name()), value);
 }
 
@@ -39,7 +41,67 @@ bool FieldExpr::equal(const Expression &other) const
     return false;
   }
   const auto &other_field_expr = static_cast<const FieldExpr &>(other);
-  return table_name() == other_field_expr.table_name() && field_name() == other_field_expr.field_name();
+  
+  // 如果都是视图字段，比较视图和列索引
+  if (is_view_field_ && other_field_expr.is_view_field_) {
+    return view_ == other_field_expr.view_ && 
+           view_column_index_ == other_field_expr.view_column_index_;
+  }
+  
+  // 如果都是表字段，比较表名和字段名
+  if (!is_view_field_ && !other_field_expr.is_view_field_) {
+    return table_name() == other_field_expr.table_name() && 
+           field_name() == other_field_expr.field_name();
+  }
+  
+  // 一个是视图字段，一个是表字段，不相等
+  return false;
+}
+
+AttrType FieldExpr::value_type() const
+{
+  if (is_view_field_) {
+    // 从视图的 query_expression 中获取类型
+    if (view_ != nullptr) {
+      const Expression *expr = view_->get_column_expression(view_column_index_);
+      if (expr != nullptr) {
+        return expr->value_type();
+      }
+    }
+    return AttrType::UNDEFINED;
+  }
+  return field_.attr_type();
+}
+
+int FieldExpr::value_length() const
+{
+  if (is_view_field_) {
+    // 从视图的 query_expression 中获取长度
+    if (view_ != nullptr) {
+      const Expression *expr = view_->get_column_expression(view_column_index_);
+      if (expr != nullptr) {
+        return expr->value_length();
+      }
+    }
+    return 0;
+  }
+  return field_.meta()->len();
+}
+
+const char *FieldExpr::table_name() const
+{
+  if (is_view_field_) {
+    return view_->name().c_str();
+  }
+  return field_.table_name();
+}
+
+const char *FieldExpr::field_name() const
+{
+  if (is_view_field_) {
+    return view_column_name_.c_str();
+  }
+  return field_.field_name();
 }
 
 // TODO: 在进行表达式计算时，`chunk` 包含了所有列，因此可以通过 `field_id` 获取到对应列。
@@ -297,47 +359,66 @@ RC ComparisonExpr::get_value(const Tuple &tuple, Value &value) const
       return rc;
     }
 
-    // 右侧必须是子查询
-    if (right_->type() != ExprType::SUBQUERY) {
-      LOG_WARN("IN/NOT IN requires subquery on the right");
-      return RC::INTERNAL;
-    }
-
-    SubQueryExpr              *subquery_expr = static_cast<SubQueryExpr *>(right_.get());
-    unique_ptr<ValueListTuple> result_tuple;
-    rc = subquery_expr->get_tuple(tuple, result_tuple);
-    if (rc != RC::SUCCESS) {
-      return rc;
-    }
-
-    // 检查左值是否在子查询结果中
-    bool found      = false;
+    bool found         = false;
     bool is_null_found = false;
-    int  cell_count = result_tuple->cell_num();
 
-    for (int i = 0; i < cell_count; ++i) {
-      Value cell;
-      rc = result_tuple->cell_at(i, cell);
+    // 右侧可以是子查询或值列表
+    if (right_->type() == ExprType::SUBQUERY) {
+      SubQueryExpr              *subquery_expr = static_cast<SubQueryExpr *>(right_.get());
+      unique_ptr<ValueListTuple> result_tuple;
+      rc = subquery_expr->get_tuple(tuple, result_tuple);
       if (rc != RC::SUCCESS) {
         return rc;
       }
 
-      // NOT IN 情况遇到 NULL 值直接返回 false
-      if (cell.is_null() && comp_ == NOT_IN_OP) {
-        is_null_found = true;
-        break;
-      }
+      // 检查左值是否在子查询结果中
+      int cell_count = result_tuple->cell_num();
 
-      // 比较值
-      if (left_value.compare(cell) == 0) {
-        found = true;
-        break;
+      for (int i = 0; i < cell_count; ++i) {
+        Value cell;
+        rc = result_tuple->cell_at(i, cell);
+        if (rc != RC::SUCCESS) {
+          return rc;
+        }
+
+        // NOT IN 情况遇到 NULL 值直接返回 false
+        if (cell.is_null() && comp_ == NOT_IN_OP) {
+          is_null_found = true;
+          break;
+        }
+
+        // 比较值
+        if (left_value.compare(cell) == 0) {
+          found = true;
+          break;
+        }
       }
+    } else if (right_->type() == ExprType::VALUE_LIST) {
+      // 处理值列表
+      ValueListExpr *value_list_expr = static_cast<ValueListExpr *>(right_.get());
+      const vector<Value> &values = value_list_expr->get_values();
+
+      for (const Value &val : values) {
+        // NOT IN 情况遇到 NULL 值
+        if (val.is_null() && comp_ == NOT_IN_OP) {
+          is_null_found = true;
+          break;
+        }
+
+        // 比较值
+        if (left_value.compare(val) == 0) {
+          found = true;
+          break;
+        }
+      }
+    } else {
+      LOG_WARN("IN/NOT IN requires subquery or value list on the right");
+      return RC::INTERNAL;
     }
 
     // 处理 NOT IN 的结果
     if (comp_ == NOT_IN_OP) {
-      // 如果子查询中有 NULL 值，结果为 false
+      // 如果子查询或值列表中有 NULL 值，结果为 false
       if (is_null_found) {
         value.set_boolean(false);
         return RC::SUCCESS;

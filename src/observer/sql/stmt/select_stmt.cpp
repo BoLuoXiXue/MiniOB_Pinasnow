@@ -18,6 +18,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/filter_stmt.h"
 #include "storage/db/db.h"
 #include "storage/table/table.h"
+#include "storage/view/view.h"
 #include "sql/parser/expression_binder.h"
 
 using namespace std;
@@ -46,8 +47,9 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   // 绑定上下文，用于在表达式绑定过程中存储和查找表信息，帮助将未绑定的字段名解析为具体的表字段。
   BinderContext binder_context;
 
-  // collect tables in `from` statement
+    // collect tables in `from` statement
   vector<Table *>                tables;
+  vector<View *>                 views;   // 新增:记录视图
   vector<pair<RelationWithAlias, Table *>> table_alias_vec;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
     const char *table_name = select_sql.relations[i].relation_name.c_str();
@@ -56,18 +58,56 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
       return RC::INVALID_ARGUMENT;
     }
 
+    // 首先尝试查找表
     Table *table = db->find_table(table_name);
+    View  *view  = nullptr;
+    
+    // 如果不是表,尝试查找视图
     if (nullptr == table) {
-      LOG_WARN("no such table. db=%s, table_name=%s", db->name(), table_name);
+      view = db->find_view(table_name);
+      if (view != nullptr) {
+        // 记录视图并添加到绑定上下文
+        views.push_back(view);
+        binder_context.add_view(view);
+        
+        // 处理视图别名
+        const string &alias_name = select_sql.relations[i].alias_name;
+        if (!alias_name.empty()) {
+          RC rc = binder_context.add_view_alias(table_name, alias_name);
+          if (rc != RC::SUCCESS) {
+            LOG_WARN("failed to add view alias. rc=%s", strrc(rc));
+            return rc;
+          }
+        }
+        
+        // 获取视图的第一个基础表(用于 table_alias_vec,FilterStmt 需要)
+        const auto &base_tables = view->base_tables();
+        if (base_tables.empty()) {
+          LOG_WARN("view has no base tables. view=%s", table_name);
+          return RC::INTERNAL;
+        }
+        table = base_tables[0];
+        
+        // 将视图名和基础表加入 table_alias_vec,FilterStmt 会根据名字查找视图
+        table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
+        LOG_INFO("Querying view %s", table_name);
+        continue;  // 跳过后续的表处理逻辑
+      }
+    }
+    
+    if (nullptr == table) {
+      LOG_WARN("no such table or view. db=%s, name=%s", db->name(), table_name);
       return RC::SCHEMA_TABLE_NOT_EXIST;
     }
 
+    // 处理普通表
+    tables.push_back(table);
     binder_context.add_table(table);
     
     // 添加表别名到绑定上下文
     const string &alias_name = select_sql.relations[i].alias_name;
     if (!alias_name.empty()) {
-      // 在该函数中校验表的别名唯一性，确保没有重复的表别名
+      // 在该函数中校验表的别名唯一性,确保没有重复的表别名
       RC rc = binder_context.add_table_alias(table_name, alias_name);
       if (rc != RC::SUCCESS) {
         LOG_WARN("failed to add table alias. rc=%s", strrc(rc));
@@ -75,15 +115,17 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
       }
     }
     
-    tables.push_back(table);
     table_alias_vec.emplace_back(make_pair(RelationWithAlias{table_name, alias_name}, table));
   }
 
   if (outer_context != nullptr) {
-    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息
+    // 在有子查询的情况下，子查询中会传入外层上下文，此时继承外层上下文中的表信息和视图信息
     // 但是不继承表别名信息，这样各层查询的表别名互不影响，但子查询无法使用外层查询的表别名
     for (Table *table : outer_context->query_tables()) {
       binder_context.add_table(table);
+    }
+    for (View *view : outer_context->query_views()) {
+      binder_context.add_view(view);
     }
     for(const auto &entry : outer_context->table_alias_map()) {
       binder_context.add_table_alias(entry.second, entry.first);
@@ -200,6 +242,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   SelectStmt *select_stmt = new SelectStmt();
 
   select_stmt->tables_.swap(tables);
+  select_stmt->views_.swap(views);  // 新增：设置视图列表
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
   select_stmt->having_filter_stmt_ = having_filter_stmt; // 设置 HAVING 子句的 FilterStmt

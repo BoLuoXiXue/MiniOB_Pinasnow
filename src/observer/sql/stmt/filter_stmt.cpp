@@ -36,16 +36,22 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
   stmt  = nullptr;
 
   // 检查是否所有条件都是 AND 或者都是 OR 连接
-  // 由于存在 inner join，那么可能所有条件都是 NULLCONJ，那么默认的连接方式就是 AND
-  ConditionConjunction condconj = ConditionConjunction::AND;
+  bool is_and = false;
+  bool is_or  = false;
 
   FilterStmt *tmp_stmt = new FilterStmt();
   for (int i = 0; i < condition_num; i++) {
     // 检查连接词一致性，条件的连接词为 NULLCONJ 不参与检查
     if( conditions[i].conjunction != ConditionConjunction::NULLCONJ) {
-      if (condconj == ConditionConjunction::NULLCONJ) {
-        condconj = conditions[i].conjunction;
-      } else if (condconj != conditions[i].conjunction) {
+      if (is_and == false && is_or == false) {
+        is_and = (conditions[i].conjunction == ConditionConjunction::AND);
+        is_or = (conditions[i].conjunction == ConditionConjunction::OR);
+      } else if (is_and && conditions[i].conjunction == ConditionConjunction::OR) {
+        LOG_WARN("mixed condition conjunctions are not supported. condition index=%d", i);
+        delete tmp_stmt;
+        return RC::INVALID_ARGUMENT;
+      }
+      else if (is_or && conditions[i].conjunction == ConditionConjunction::AND) {
         LOG_WARN("mixed condition conjunctions are not supported. condition index=%d", i);
         delete tmp_stmt;
         return RC::INVALID_ARGUMENT;
@@ -63,7 +69,7 @@ RC FilterStmt::create(Db *db, Table *default_table, vector<pair<RelationWithAlia
     tmp_stmt->filter_units_.push_back(filter_unit);
   }
   // 设置整个条件语句的连接类型
-  tmp_stmt->conjunction_ = condconj;
+  tmp_stmt->conjunction_ = is_and ? ConditionConjunction::AND : is_or ? ConditionConjunction::OR : ConditionConjunction::NULLCONJ;
   stmt = tmp_stmt;
   return rc;
 }
@@ -130,11 +136,27 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
   // 创建 BinderContext 用于绑定表达式
   BinderContext binder_context;
 
-  // 添加所有表到绑定上下文
+  // 添加所有表/视图到绑定上下文
   if (tables != nullptr) {
     for (auto &table_pair : *tables) {
-      binder_context.add_table(table_pair.second);
-      binder_context.add_table_alias(table_pair.first.relation_name, table_pair.first.alias_name);
+      const string &relation_name = table_pair.first.relation_name;
+      Table *table = table_pair.second;
+      
+      // 检查 relation_name 是否是视图
+      View *view = db->find_view(relation_name.c_str());
+      if (view != nullptr) {
+        // 如果是视图,添加视图而不是表
+        binder_context.add_view(view);
+        if (!table_pair.first.alias_name.empty()) {
+          binder_context.add_view_alias(relation_name, table_pair.first.alias_name);
+        }
+      } else {
+        // 否则添加表
+        binder_context.add_table(table);
+        if (!table_pair.first.alias_name.empty()) {
+          binder_context.add_table_alias(relation_name, table_pair.first.alias_name);
+        }
+      }
     }
   } else if (default_table != nullptr) {
     binder_context.add_table(default_table);
@@ -146,7 +168,7 @@ RC FilterStmt::create_filter_unit(Db *db, Table *default_table, vector<pair<Rela
       binder_context.add_table(table);
     }
     for (const auto &alias_pair : outer_context->table_alias_map()) {
-      binder_context.add_table_alias(alias_pair.first, alias_pair.second);
+      binder_context.add_table_alias(alias_pair.second, alias_pair.first);
     }
   }
 

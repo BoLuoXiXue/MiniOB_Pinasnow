@@ -25,6 +25,7 @@ TupleCellSpec::TupleCellSpec(const char *table_name, const char *field_name, con
   if (field_name) {
     field_name_ = field_name;
   }
+  // 注意这里将 alias 设置为 table_name.field_name 的形式，方便后续匹配
   if (alias) {
     alias_ = alias;
   } else {

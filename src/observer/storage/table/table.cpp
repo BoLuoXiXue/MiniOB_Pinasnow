@@ -561,3 +561,35 @@ RC Table::set_field_value_to_record(Record &record, const FieldMeta *field, cons
 
   return rc;
 }
+
+RC Table::check_insert_fields(const vector<string> &field_names) const
+{
+  unordered_set<string> field_set(field_names.begin(), field_names.end());
+  
+  // 检查所有字段是否存在
+  for (const string &field_name : field_names) {
+    const FieldMeta *field_meta = table_meta_.field(field_name.c_str());
+    if (field_meta == nullptr) {
+      LOG_WARN("Field '%s' does not exist in table '%s'", field_name.c_str(), name());
+      return RC::SCHEMA_FIELD_NOT_EXIST;
+    }
+  }
+  
+  // 检查未指定的字段是否可为 NULL
+  for (int i = 0; i < table_meta_.field_num(); i++) {
+    const FieldMeta *field_meta = table_meta_.field(i);
+    if (!field_meta->visible()) {
+      continue;
+    }
+    
+    // 如果字段不在 field_names 中
+    if (field_set.find(field_meta->name()) == field_set.end()) {
+      if (!field_meta->nullable()) {
+        LOG_WARN("Field '%s' cannot be NULL but is not specified in INSERT", field_meta->name());
+        return RC::SCHEMA_FIELD_MISSING;
+      }
+    }
+  }
+  
+  return RC::SUCCESS;
+}

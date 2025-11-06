@@ -87,6 +87,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         GROUP
         TABLE
         TABLES
+        VIEW
         INDEX
         UNIQUE
         CALC
@@ -253,7 +254,9 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <sql_node>            update_stmt
 %type <sql_node>            delete_stmt
 %type <sql_node>            create_table_stmt
+%type <sql_node>            create_view_stmt
 %type <sql_node>            drop_table_stmt
+%type <sql_node>            drop_view_stmt
 %type <sql_node>            analyze_table_stmt
 %type <sql_node>            show_tables_stmt
 %type <sql_node>            desc_table_stmt
@@ -294,7 +297,9 @@ command_wrapper:
   | update_stmt
   | delete_stmt
   | create_table_stmt
+  | create_view_stmt
   | drop_table_stmt
+  | drop_view_stmt
   | analyze_table_stmt
   | show_tables_stmt
   | desc_table_stmt
@@ -350,6 +355,12 @@ drop_table_stmt:    /*drop table 语句的语法解析树*/
     DROP TABLE ID {
       $$ = new ParsedSqlNode(SCF_DROP_TABLE);
       $$->drop_table.relation_name = $3;
+    };
+
+drop_view_stmt:    /*drop view 语句的语法解析树*/
+    DROP VIEW ID {
+      $$ = new ParsedSqlNode(SCF_DROP_VIEW);
+      $$->drop_view.view_name = $3;
     };
 
 analyze_table_stmt:  /* analyze table 语法的语法解析树*/
@@ -422,6 +433,24 @@ create_table_stmt:    /*create table 语句的语法解析树*/
       if ($8 != nullptr) {
         create_table.storage_format = $8;
       }
+    }
+    ;
+
+create_view_stmt:    /*create view 语句的语法解析树*/
+    CREATE VIEW ID AS single_select_stmt
+    {
+      $$ = new ParsedSqlNode(SCF_CREATE_VIEW);
+      $$->create_view.view_name = $3;
+      $$->create_view.select_sql = $5;
+      // 列名列表为空
+    }
+    | CREATE VIEW ID LBRACE attr_list RBRACE AS single_select_stmt
+    {
+      $$ = new ParsedSqlNode(SCF_CREATE_VIEW);
+      $$->create_view.view_name = $3;
+      $$->create_view.column_names.swap(*$5);
+      $$->create_view.select_sql = $8;
+      delete $5;
     }
     ;
     
@@ -523,6 +552,17 @@ insert_stmt:        /*insert   语句的语法解析树*/
       $$->insertion.relation_name = $3;
       $$->insertion.values.swap(*$6);
       delete $6;
+    }
+    | INSERT INTO ID LBRACE attr_list RBRACE VALUES LBRACE value_list RBRACE
+    {
+      $$ = new ParsedSqlNode(SCF_INSERT);
+      $$->insertion.relation_name = $3;
+      if ($5 != nullptr) {
+        $$->insertion.field_names.swap(*$5);
+        delete $5;
+      }
+      $$->insertion.values.swap(*$9);
+      delete $9;
     }
     ;
 
@@ -1002,12 +1042,30 @@ condition:
       // 将 select_stmt 包装为 UnboundSubQueryExpr
       $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($4));
     }
+    | expression IN LBRACE value_list RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = IN_OP;
+      $$->left_expr = unique_ptr<Expression>($1);
+      // 将 value_list 包装为 ValueListExpr
+      $$->right_expr = unique_ptr<Expression>(new ValueListExpr(std::move(*$4)));
+      delete $4;
+    }
     | expression NOT IN LBRACE select_stmt RBRACE
     {
       $$ = new ConditionSqlNode;
       $$->comp = NOT_IN_OP;
       $$->left_expr = unique_ptr<Expression>($1);
       $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($5));
+    }
+    | expression NOT IN LBRACE value_list RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = NOT_IN_OP;
+      $$->left_expr = unique_ptr<Expression>($1);
+      // 将 value_list 包装为 ValueListExpr
+      $$->right_expr = unique_ptr<Expression>(new ValueListExpr(std::move(*$5)));
+      delete $5;
     }
     | EXISTS LBRACE select_stmt RBRACE
     {

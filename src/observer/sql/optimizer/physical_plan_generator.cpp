@@ -39,6 +39,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/project_vec_physical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
 #include "sql/operator/table_scan_physical_operator.h"
+#include "sql/operator/view_get_logical_operator.h"
+#include "sql/operator/view_scan_physical_operator.h"
 #include "sql/operator/group_by_logical_operator.h"
 #include "sql/operator/group_by_physical_operator.h"
 #include "sql/operator/hash_group_by_physical_operator.h"
@@ -63,6 +65,10 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
 
     case LogicalOperatorType::TABLE_GET: {
       return create_plan(static_cast<TableGetLogicalOperator &>(logical_operator), oper, session);
+    } break;
+
+    case LogicalOperatorType::VIEW_GET: {
+      return create_plan(static_cast<ViewGetLogicalOperator &>(logical_operator), oper, session);
     } break;
 
     case LogicalOperatorType::PREDICATE: {
@@ -689,4 +695,20 @@ RC PhysicalPlanGenerator::create_plan(
 
   oper = std::move(union_phy_oper);
   return rc;
+}
+
+RC PhysicalPlanGenerator::create_plan(ViewGetLogicalOperator &view_get_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
+{
+  View *view = view_get_oper.view();
+  auto view_scan_oper = new ViewScanPhysicalOperator(view);
+  
+  // 将逻辑算子的谓词传递给物理算子
+  vector<unique_ptr<Expression>> &predicates = view_get_oper.predicates();
+  if (!predicates.empty()) {
+    view_scan_oper->set_predicates(std::move(predicates));
+  }
+  
+  oper = unique_ptr<PhysicalOperator>(view_scan_oper);
+  LOG_TRACE("use view scan for view");
+  return RC::SUCCESS;
 }

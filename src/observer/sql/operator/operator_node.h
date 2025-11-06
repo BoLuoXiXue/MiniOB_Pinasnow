@@ -39,6 +39,7 @@ enum class OpType
   LOGICALANALYZE,
   LOGICALEXPLAIN,
   LOGICALORDERBY,  // 新增
+  LOGICALVIEWGET, // 新增
   // Separation of logical and physical operators
   LOGICALPHYSICALDELIMITER,
 
@@ -60,7 +61,8 @@ enum class OpType
   HASHGROUPBY,
   ANALYZE,
   FILTER,
-  SCALARGROUPBY
+  SCALARGROUPBY,
+  VIEWSCAN, // 新增
 };
 
 // TODO: OperatorNode is the abstrace class of logical/physical operator

@@ -19,19 +19,22 @@ See the Mulan PSL v2 for more details. */
 
 class Table;
 class FilterStmt;
+class View;
 
 /**
- * @brief Delete 语句
+ * @brief 表示删除语句
  * @ingroup Statement
  */
 class DeleteStmt : public Stmt
 {
 public:
-  DeleteStmt(Table *table, FilterStmt *filter_stmt);
+  DeleteStmt(Table *table, FilterStmt *filter_stmt, View *view = nullptr);
   ~DeleteStmt() override;
 
   Table      *table() const { return table_; }
   FilterStmt *filter_stmt() const { return filter_stmt_; }
+  View       *view() const { return view_; }
+  bool        is_view_delete() const { return view_ != nullptr; }
 
   StmtType type() const override { return StmtType::DELETE; }
 
@@ -41,4 +44,5 @@ public:
 private:
   Table      *table_       = nullptr;
   FilterStmt *filter_stmt_ = nullptr;
+  View       *view_        = nullptr;  ///< 如果是对视图的删除，记录视图对象
 };

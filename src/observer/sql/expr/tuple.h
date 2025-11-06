@@ -26,6 +26,23 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/bitmap.h"
 
 class Table;
+class RowTuple;
+class ProjectTuple;
+class JoinedTuple;
+
+/**
+ * @brief 元组类型枚举
+ * @ingroup Tuple
+ */
+enum class TupleType
+{
+  ROW,          ///< 行元组，对应表中的一行记录
+  PROJECT,      ///< 投影元组，对字段进行投影
+  VALUE_LIST,   ///< 值列表元组，常量值组成
+  JOINED,       ///< 连接元组，两个元组的逻辑拼接
+  COMPOSITE,     ///< 组合元组，由多个子元组组成
+  EXPRESSION     ///< 表达式元组，由表达式计算结果组成
+};
 
 /**
  * @defgroup Tuple
@@ -71,6 +88,18 @@ class Tuple
 public:
   Tuple()          = default;
   virtual ~Tuple() = default;
+
+  /**
+   * @brief 获取元组类型
+   */
+  virtual TupleType tuple_type() const = 0;
+
+  /**
+   * @brief 获取子 tuple(如果有)
+   * @details 对于复合 tuple(如 ProjectTuple、JoinedTuple)返回子 tuple,
+   *          对于简单 tuple(如 RowTuple)返回 nullptr
+   */
+  virtual void get_child_tuples(vector<Tuple *> &child_tuples) const { }
 
   /**
    * @brief 获取元组中的Cell的个数
@@ -166,6 +195,15 @@ public:
     result = 0;
     return rc;
   }
+
+  /**
+   * @brief 从 tuple 中递归查找指定表的 RowTuple
+   * @param tuple 待查找的 tuple
+   * @param table 目标表
+   * @return 找到的 RowTuple 指针，如果未找到返回 nullptr
+   * @details 递归遍历 ProjectTuple、JoinedTuple 等复合 tuple，找到对应表的 RowTuple
+   */
+  static RowTuple *find_row_tuple(Tuple *tuple, const Table *table);
 };
 
 /**
@@ -184,6 +222,8 @@ public:
     }
     speces_.clear();
   }
+
+  TupleType tuple_type() const override { return TupleType::ROW; }
 
   // 在 TableScanOperator 或 IndexScanOperator 中设置 Record
   void set_record(Record *record) { this->record_ = record; }
@@ -329,6 +369,8 @@ public:
 
   const Record &record() const { return *record_; }
 
+  const Table *table() const { return table_; }
+
 private:
   Record             *record_      = nullptr;
   const Table        *table_       = nullptr;
@@ -349,11 +391,22 @@ public:
   ProjectTuple()          = default;
   virtual ~ProjectTuple() = default;
 
+  TupleType tuple_type() const override { return TupleType::PROJECT; }
+
   void set_expressions(vector<unique_ptr<Expression>> &&expressions) { expressions_ = std::move(expressions); }
 
   auto get_expressions() const -> const vector<unique_ptr<Expression>> & { return expressions_; }
 
   void set_tuple(Tuple *tuple) { this->tuple_ = tuple; }
+
+  Tuple *get_child_tuple() const { return tuple_; }
+
+  void get_child_tuples(vector<Tuple *> &child_tuples) const override
+  {
+    if (tuple_ != nullptr) {
+      child_tuples.push_back(tuple_);
+    }
+  }
 
   int cell_num() const override { return static_cast<int>(expressions_.size()); }
 
@@ -406,6 +459,8 @@ class ValueListTuple : public Tuple
 public:
   ValueListTuple()          = default;
   virtual ~ValueListTuple() = default;
+
+  TupleType tuple_type() const override { return TupleType::VALUE_LIST; }
 
   void set_names(const vector<TupleCellSpec> &specs) { specs_ = specs; }
   void set_cells(const vector<Value> &cells) { cells_ = cells; }
@@ -486,10 +541,22 @@ public:
   JoinedTuple()          = default;
   virtual ~JoinedTuple() = default;
 
+  TupleType tuple_type() const override { return TupleType::JOINED; }
+
   void set_left(Tuple *left) { left_ = left; }
   void set_right(Tuple *right) { right_ = right; }
   Tuple *left() const { return left_; }
   Tuple *right() const { return right_; }
+
+  void get_child_tuples(vector<Tuple *> &child_tuples) const override
+  {
+    if (left_ != nullptr) {
+      child_tuples.push_back(left_);
+    }
+    if (right_ != nullptr) {
+      child_tuples.push_back(right_);
+    }
+  }
 
   int cell_num() const override { return left_->cell_num() + right_->cell_num(); }
 
@@ -535,3 +602,37 @@ private:
   Tuple *left_  = nullptr;
   Tuple *right_ = nullptr;
 };
+
+/**
+ * @brief 从 tuple 中递归查找指定表的 RowTuple 的实现
+ */
+inline RowTuple *Tuple::find_row_tuple(Tuple *tuple, const Table *table)
+{
+  if (tuple == nullptr || table == nullptr) {
+    return nullptr;
+  }
+
+  // 如果是 RowTuple,检查是否匹配目标表
+  if (tuple->tuple_type() == TupleType::ROW) {
+    RowTuple *row_tuple = static_cast<RowTuple *>(tuple);
+    if (row_tuple->table() == table) {
+      return row_tuple;
+    }
+    return nullptr;
+  }
+
+  // 对于其他类型的 tuple,递归查找其子 tuple
+  // 使用这样一个纯虚函数来获得子 tuple 列表，而不是通过类型解析来获得，避免了解析新类型时需要修改此处的代码，也避免了解析 expression_tuple 这样的模板类时需要确定其模板参数
+  vector<Tuple *> child_tuples;
+  tuple->get_child_tuples(child_tuples);
+  
+  for (Tuple *child : child_tuples) {
+    RowTuple *result = find_row_tuple(child, table);
+    if (result != nullptr) {
+      return result;
+    }
+  }
+
+  // 未找到
+  return nullptr;
+}

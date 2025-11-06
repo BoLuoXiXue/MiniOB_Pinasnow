@@ -23,6 +23,10 @@ public:
   virtual ~BinderContext() = default;
 
   void add_table(Table *table) { query_tables_.push_back(table); }
+  
+  // 新增：添加视图
+  void add_view(View *view) { query_views_.push_back(view); }
+  
   RC add_table_alias(const string &table_name, const string &alias_name, bool is_subquery = false)
   {
     if(alias_name.empty()) {
@@ -39,19 +43,40 @@ public:
     table_alias_map_[alias_name] = table_name;
     return RC::SUCCESS;
   }
+  
+  // 新增：添加视图别名映射
+  RC add_view_alias(const string &view_name, const string &alias_name)
+  {
+    if(alias_name.empty()) {
+      return RC::SUCCESS;
+    }
+    if(view_alias_map_.count(alias_name) > 0) {
+      return RC::SCHEMA_TABLE_ALIAS_DUPLICATE;
+    }
+    view_alias_map_[alias_name] = view_name;
+    return RC::SUCCESS;
+  }
+  
   // 根据表名或表别名查找表，若 table_name 是表别名，则先映射为表名再查找
   Table *find_table(const char *table_name) const;
+  
+  // 新增：根据视图名或视图别名查找视图
+  View *find_view(const char *view_name) const;
 
   // 新增：设置数据库指针，用于子查询绑定
   void set_db(Db *db) { db_ = db; }
   Db *get_db() const { return db_; }
   const vector<Table *> &query_tables() const { return query_tables_; }
+  const vector<View *> &query_views() const { return query_views_; }
   const unordered_map<string, string> &table_alias_map() const { return table_alias_map_; }
+  const unordered_map<string, string> &view_alias_map() const { return view_alias_map_; }
 
 private:
   vector<Table *> query_tables_;
+  vector<View *> query_views_;  // 新增：查询中的视图列表
   // 表别名到表名的映射，用于在绑定表达式时解析表别名
   unordered_map<string, string> table_alias_map_;
+  unordered_map<string, string> view_alias_map_;  // 新增：视图别名映射
   Db *db_ = nullptr;
 };
 
@@ -86,6 +111,8 @@ private:
       (unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
   // 新增：绑定子查询表达式
   RC bind_subquery_expression(unique_ptr<Expression> &subquery_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  // 新增：绑定值列表表达式
+  RC bind_valuelist_expression(unique_ptr<Expression> &valuelist_expr, vector<unique_ptr<Expression>> &bound_expressions);
 
 private:
   BinderContext &context_;

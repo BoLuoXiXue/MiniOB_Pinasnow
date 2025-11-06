@@ -2,6 +2,8 @@
 #include "sql/expr/expression.h" // <-- 确保 expression.h 被包含
 #include "storage/field/field.h"   // <-- 1. 新增头文件
 
+#include <unordered_map>
+
 #include "common/log/log.h"
 
 #include "sql/operator/calc_logical_operator.h"
@@ -13,6 +15,7 @@
 #include "sql/operator/predicate_logical_operator.h"
 #include "sql/operator/project_logical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
+#include "sql/operator/view_get_logical_operator.h"
 #include "sql/operator/group_by_logical_operator.h"
 #include "sql/operator/union_logical_operator.h"
 #include "sql/operator/update_logical_operator.h"
@@ -113,17 +116,36 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
   // 构建表扫描和连接逻辑算子
   const vector<Table *> &tables = select_stmt->tables();
+  const vector<View *> &views = select_stmt->views();
+  
+  // 先处理所有表
   for (Table *table : tables) {
-    // 为每个表创建 TableGetLogicalOperator
     unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_ONLY));
+    
     if (table_oper == nullptr) {
-      // 第一个表，直接赋值
+      // 第一个表,直接赋值
       table_oper = std::move(table_get_oper);
     } else {
-      // 后续表，创建 JoinLogicalOperator 将新创建的 TableGetLogicalOperator 连接进来
+      // 后续表,创建 JoinLogicalOperator 连接
       JoinLogicalOperator *join_oper = new JoinLogicalOperator;
       join_oper->add_child(std::move(table_oper));
       join_oper->add_child(std::move(table_get_oper));
+      table_oper = unique_ptr<LogicalOperator>(join_oper);
+    }
+  }
+  
+  // 再处理所有视图
+  for (View *view : views) {
+    unique_ptr<LogicalOperator> view_get_oper(new ViewGetLogicalOperator(view));
+    
+    if (table_oper == nullptr) {
+      // 第一个视图,直接赋值
+      table_oper = std::move(view_get_oper);
+    } else {
+      // 后续视图,创建 JoinLogicalOperator 连接
+      JoinLogicalOperator *join_oper = new JoinLogicalOperator;
+      join_oper->add_child(std::move(table_oper));
+      join_oper->add_child(std::move(view_get_oper));
       table_oper = unique_ptr<LogicalOperator>(join_oper);
     }
   }
@@ -466,8 +488,17 @@ RC LogicalPlanGenerator::create_plan(InsertStmt *insert_stmt, unique_ptr<Logical
 RC LogicalPlanGenerator::create_plan(DeleteStmt *delete_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   Table                      *table       = delete_stmt->table();
+  View                       *view        = delete_stmt->view();
   FilterStmt                 *filter_stmt = delete_stmt->filter_stmt();
-  unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
+  
+  unique_ptr<LogicalOperator> table_get_oper;
+  if (view != nullptr) {
+    // 如果是对视图的删除，创建 ViewGetLogicalOperator
+    table_get_oper = make_unique<ViewGetLogicalOperator>(view);
+  } else {
+    // 否则创建 TableGetLogicalOperator
+    table_get_oper = make_unique<TableGetLogicalOperator>(table, ReadWriteMode::READ_WRITE);
+  }
 
   unique_ptr<LogicalOperator> predicate_oper;
 
@@ -681,6 +712,7 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
   RC rc = RC::SUCCESS;
 
   Table *table = update_stmt->table();
+  View  *view  = update_stmt->view();
   
   // 1. 为 UPDATE SET 表达式中的子查询创建逻辑算子
   rc = create_subquery_operators_for_update(update_stmt);
@@ -689,8 +721,15 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
     return rc;
   }
   
-  // 2. 创建 TableGet 算子以扫描表
-  unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_WRITE));
+  // 2. 创建 TableGet 或 ViewGet 算子以扫描表或视图
+  unique_ptr<LogicalOperator> table_get_oper;
+  if (view != nullptr) {
+    // 如果是对视图的更新，创建 ViewGetLogicalOperator
+    table_get_oper = make_unique<ViewGetLogicalOperator>(view);
+  } else {
+    // 否则创建 TableGetLogicalOperator
+    table_get_oper = make_unique<TableGetLogicalOperator>(table, ReadWriteMode::READ_WRITE);
+  }
 
   // 3. 如果有 WHERE 条件，创建 Predicate 算子
   unique_ptr<LogicalOperator> predicate_oper;

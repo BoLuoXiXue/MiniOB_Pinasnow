@@ -11,6 +11,7 @@ class FieldMeta;
 class Value;
 class FilterStmt;
 class Expression;
+class View;
 
 /**
  * @brief 更新字段和值的配对信息
@@ -29,10 +30,10 @@ class UpdateStmt : public Stmt
 {
 public:
   // 旧构造函数：支持单字段更新（保留用于向后兼容）
-  UpdateStmt(Table *table, const FieldMeta *field, unique_ptr<Expression> value, FilterStmt *filter_stmt);
+  UpdateStmt(Table *table, const FieldMeta *field, unique_ptr<Expression> value, FilterStmt *filter_stmt, View *view = nullptr);
 
   // 新构造函数：支持多字段更新
-  UpdateStmt(Table *table, std::vector<UpdateFieldInfo> fields, FilterStmt *filter_stmt);
+  UpdateStmt(Table *table, std::vector<UpdateFieldInfo> fields, FilterStmt *filter_stmt, View *view = nullptr);
 
   ~UpdateStmt() override;
 
@@ -50,9 +51,14 @@ public:
   
   // getter 返回 FilterStmt*
   FilterStmt *filter_stmt() const { return filter_stmt_; }
+  
+  // 新增：获取视图相关信息
+  View *view() const { return view_; }
+  bool is_view_update() const { return view_ != nullptr; }
 
 private:
   Table *table_ = nullptr;
   std::vector<UpdateFieldInfo> update_fields_;  ///< 更新的字段列表
   FilterStmt *filter_stmt_ = nullptr;
+  View *view_ = nullptr;  ///< 如果是对视图的更新，记录视图对象
 };

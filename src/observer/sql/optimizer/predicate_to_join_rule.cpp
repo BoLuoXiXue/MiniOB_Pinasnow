@@ -14,6 +14,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/logical_operator.h"
 #include "sql/operator/join_logical_operator.h"
 #include "sql/operator/table_get_logical_operator.h"
+#include "sql/operator/view_get_logical_operator.h"
+#include "storage/view/view.h"
 
 RC PredicateToJoinRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &change_made)
 {
@@ -207,6 +209,13 @@ RC PredicateToJoinRewriter::pushdown_to_join_recursive(
         table_get->predicates().emplace_back(std::move(expr));
         change_made = true;
       }
+    } else if (left_child->type() == LogicalOperatorType::VIEW_GET) {
+      // 左子树是 VIEW_GET，直接下推到 VIEW_GET
+      auto view_get = static_cast<ViewGetLogicalOperator *>(left_child);
+      for (auto &expr : left_child_exprs) {
+        view_get->predicates().emplace_back(std::move(expr));
+        change_made = true;
+      }
     } else {
       ASSERT(left_child_exprs.empty(), "there are still expressions that can be pushdown to left child, which is unexpected");
       // // 其他类型的算子，无法下推，保留
@@ -241,6 +250,13 @@ RC PredicateToJoinRewriter::pushdown_to_join_recursive(
       auto table_get = static_cast<TableGetLogicalOperator *>(right_child);
       for (auto &expr : right_child_exprs) {
         table_get->predicates().emplace_back(std::move(expr));
+        change_made = true;
+      }
+    } else if (right_child->type() == LogicalOperatorType::VIEW_GET) {
+      // 右子树是 VIEW_GET，直接下推到 VIEW_GET
+      auto view_get = static_cast<ViewGetLogicalOperator *>(right_child);
+      for (auto &expr : right_child_exprs) {
+        view_get->predicates().emplace_back(std::move(expr));
         change_made = true;
       }
     } else {
@@ -320,6 +336,12 @@ void PredicateToJoinRewriter::collect_tables(LogicalOperator *oper, unordered_se
   if (oper->type() == LogicalOperatorType::TABLE_GET) {
     auto table_get = static_cast<TableGetLogicalOperator *>(oper);
     tables.insert(table_get->table()->name());
+    return;
+  }
+
+  if (oper->type() == LogicalOperatorType::VIEW_GET) {
+    auto view_get = static_cast<ViewGetLogicalOperator *>(oper);
+    tables.insert(view_get->view()->name());
     return;
   }
 

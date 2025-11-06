@@ -173,8 +173,9 @@ struct CalcSqlNode
  */
 struct InsertSqlNode
 {
-  string        relation_name;  ///< Relation to insert into
-  vector<Value> values;         ///< 要插入的值
+  string         relation_name;  ///< Relation to insert into
+  vector<string> field_names;    ///< 可选的字段列表，为空表示插入所有字段
+  vector<Value>  values;         ///< 要插入的值
 };
 
 /**
@@ -205,10 +206,6 @@ struct UpdateSqlNode
   string                      relation_name;   ///< Relation to update
   vector<UpdateFieldValue>    update_list;     ///< 更新的字段-值列表，支持多个字段
   vector<ConditionSqlNode>    conditions;
-  
-  // 向后兼容：保留这两个字段（用于单字段更新）
-  string                      attribute_name;  ///< 已弃用，仅保留用于向后兼容
-  Value                       value;           ///< 已弃用，仅保留用于向后兼容
 };
 
 /**
@@ -239,6 +236,20 @@ struct CreateTableSqlNode
   string storage_engine;  ///< storage engine
 };
 
+// Forward declaration for CreateViewSqlNode
+class ParsedSqlNode;
+
+/**
+ * @brief 描述一个create view语句
+ * @ingroup SQLParser
+ */
+struct CreateViewSqlNode
+{
+  string view_name;  ///< View name
+  vector<string> column_names;  ///< 视图列名列表（可选）
+  ParsedSqlNode *select_sql = nullptr;  ///< SELECT 语句
+};
+
 /**
  * @brief 描述一个drop table语句
  * @ingroup SQLParser
@@ -246,6 +257,15 @@ struct CreateTableSqlNode
 struct DropTableSqlNode
 {
   string relation_name;  ///< 要删除的表名
+};
+
+/**
+ * @brief 描述一个drop view语句
+ * @ingroup SQLParser
+ */
+struct DropViewSqlNode
+{
+  string view_name;  ///< 要删除的视图名
 };
 
 /**
@@ -366,7 +386,9 @@ enum SqlCommandFlag
   SCF_UPDATE,
   SCF_DELETE,
   SCF_CREATE_TABLE,
+  SCF_CREATE_VIEW,
   SCF_DROP_TABLE,
+  SCF_DROP_VIEW,
   SCF_ANALYZE_TABLE,
   SCF_CREATE_INDEX,
   SCF_DROP_INDEX,
@@ -399,7 +421,9 @@ public:
   DeleteSqlNode       deletion;
   UpdateSqlNode       update;
   CreateTableSqlNode  create_table;
+  CreateViewSqlNode   create_view;
   DropTableSqlNode    drop_table;
+  DropViewSqlNode     drop_view;
   AnalyzeTableSqlNode analyze_table;
   CreateIndexSqlNode  create_index;
   DropIndexSqlNode    drop_index;

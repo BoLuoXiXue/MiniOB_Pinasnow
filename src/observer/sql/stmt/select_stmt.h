@@ -22,6 +22,7 @@ class FieldMeta;
 class FilterStmt;
 class Db;
 class Table;
+class View;
 class BinderContext;
 
 /**
@@ -40,7 +41,8 @@ public:
   static RC create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderContext *outer_context = nullptr);
 
 public:
-  const vector<Table *> &tables() const { return tables_; }
+  vector<Table *> &tables() { return tables_; }
+  vector<View *>  &views() { return views_; }
 
   // 1. 移除新接口
   // Expression *where_clause() const { return where_clause_.get(); }
@@ -50,6 +52,7 @@ public:
   FilterStmt *filter_stmt() const { return filter_stmt_; }
 
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
+  const vector<unique_ptr<Expression>> &query_expressions() const { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
   // 新增：获取 HAVING 子句的 FilterStmt
   FilterStmt *having_filter_stmt() { return having_filter_stmt_; }
@@ -59,6 +62,7 @@ public:
 private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
+  vector<View *>                 views_;   ///< FROM 子句中的视图列表
   
   FilterStmt *filter_stmt_ = nullptr;
   

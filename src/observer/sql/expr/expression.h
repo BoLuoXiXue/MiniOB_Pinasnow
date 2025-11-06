@@ -23,6 +23,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/common/chunk.h"
 
 class Tuple;
+class View;
 
 /**
  * @defgroup Expression
@@ -43,6 +44,7 @@ enum class ExprType
 
   FIELD,        ///< 字段。在实际执行时，根据行数据内容提取对应字段的值
   VALUE,        ///< 常量值
+  VALUE_LIST,   ///< 值列表，用于 IN 操作符
   CAST,         ///< 需要做类型转换的表达式
   COMPARISON,   ///< 需要做比较的表达式
   CONJUNCTION,  ///< 多个表达式使用同一种关系(AND或OR)来联结
@@ -200,25 +202,42 @@ class FieldExpr : public Expression
 {
 public:
   FieldExpr() = default;
-  FieldExpr(const Table *table, const FieldMeta *field) : field_(table, field) {}
-  FieldExpr(const Field &field) : field_(field) {}
+  FieldExpr(const Table *table, const FieldMeta *field) : field_(table, field), is_view_field_(false) {}
+  FieldExpr(const Field &field) : field_(field), is_view_field_(false) {}
+  
+  // 新增：用于视图字段的构造函数
+  FieldExpr(const View *view, int column_index, const string &column_name) 
+      : is_view_field_(true), view_(view), view_column_index_(column_index), view_column_name_(column_name) {}
 
   virtual ~FieldExpr() = default;
 
   bool equal(const Expression &other) const override;
 
-  unique_ptr<Expression> copy() const override { return make_unique<FieldExpr>(field_); }
+  unique_ptr<Expression> copy() const override { 
+    if (is_view_field_) {
+      return make_unique<FieldExpr>(view_, view_column_index_, view_column_name_);
+    }
+    return make_unique<FieldExpr>(field_); 
+  }
 
   ExprType type() const override { return ExprType::FIELD; }
-  AttrType value_type() const override { return field_.attr_type(); }
-  int      value_length() const override { return field_.meta()->len(); }
+  AttrType value_type() const override;
+  int      value_length() const override;
 
   Field &field() { return field_; }
 
   const Field &field() const { return field_; }
 
-  const char *table_name() const { return field_.table_name(); }
-  const char *field_name() const { return field_.field_name(); }
+  const char *table_name() const;
+  const char *field_name() const;
+  
+  // 新增：判断是否为视图字段
+  bool is_view_field() const { return is_view_field_; }
+  
+  // 新增：获取视图相关信息
+  const View *view() const { return view_; }
+  int view_column_index() const { return view_column_index_; }
+  const string &view_column_name() const { return view_column_name_; }
 
   RC get_column(Chunk &chunk, Column &column) override;
 
@@ -226,6 +245,12 @@ public:
 
 private:
   Field field_;
+  
+  // 新增：视图相关成员
+  bool is_view_field_ = false;              ///< 是否为视图字段
+  const View *view_ = nullptr;              ///< 所属视图
+  int view_column_index_ = -1;              ///< 在视图中的列索引
+  string view_column_name_;                 ///< 视图列名
 };
 
 /**
@@ -261,6 +286,37 @@ public:
 
 private:
   Value value_;
+};
+
+/**
+ * @brief 值列表表达式，用于 IN 操作符
+ * @ingroup Expression
+ */
+class ValueListExpr : public Expression
+{
+public:
+  ValueListExpr() = default;
+  explicit ValueListExpr(vector<Value> &&values) : values_(std::move(values)) {}
+  explicit ValueListExpr(const vector<Value> &values) : values_(values) {}
+
+  virtual ~ValueListExpr() = default;
+
+  unique_ptr<Expression> copy() const override { return make_unique<ValueListExpr>(values_); }
+
+  RC get_value(const Tuple &tuple, Value &value) const override 
+  { 
+    // 值列表不能直接作为单个值使用
+    return RC::INTERNAL; 
+  }
+
+  ExprType type() const override { return ExprType::VALUE_LIST; }
+  AttrType value_type() const override { return values_.empty() ? AttrType::UNDEFINED : values_[0].attr_type(); }
+
+  const vector<Value> &get_values() const { return values_; }
+  size_t size() const { return values_.size(); }
+
+private:
+  vector<Value> values_;
 };
 
 /**

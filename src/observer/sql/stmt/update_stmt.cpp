@@ -3,6 +3,7 @@
 #include "storage/table/table.h"
 #include "storage/table/table_meta.h"
 #include "storage/field/field_meta.h"
+#include "storage/view/view.h"
 #include "common/log/log.h"
 #include "common/sys/rc.h"
 #include "sql/stmt/filter_stmt.h"
@@ -14,9 +15,10 @@ const char *attr_type_to_string(AttrType type);
 
 // 将构造函数移到 cpp 文件中，这样可以避免在头文件中包含过多依赖
 // 旧构造函数：支持单字段更新（保留用于向后兼容）
-UpdateStmt::UpdateStmt(Table *table, const FieldMeta *field, unique_ptr<Expression> value, FilterStmt *filter_stmt)
+UpdateStmt::UpdateStmt(Table *table, const FieldMeta *field, unique_ptr<Expression> value, FilterStmt *filter_stmt, View *view)
     : table_(table),
-      filter_stmt_(filter_stmt)
+      filter_stmt_(filter_stmt),
+      view_(view)
 {
   UpdateFieldInfo info;
   info.field = field;
@@ -25,10 +27,11 @@ UpdateStmt::UpdateStmt(Table *table, const FieldMeta *field, unique_ptr<Expressi
 }
 
 // 新构造函数：支持多字段更新
-UpdateStmt::UpdateStmt(Table *table, std::vector<UpdateFieldInfo> fields, FilterStmt *filter_stmt)
+UpdateStmt::UpdateStmt(Table *table, std::vector<UpdateFieldInfo> fields, FilterStmt *filter_stmt, View *view)
     : table_(table),
       update_fields_(std::move(fields)),
-      filter_stmt_(filter_stmt)
+      filter_stmt_(filter_stmt),
+      view_(view)
 {}
 
 UpdateStmt::~UpdateStmt()
@@ -44,30 +47,88 @@ RC UpdateStmt::create(Db *db, UpdateSqlNode &update, Stmt *&stmt)
   RC rc = RC::SUCCESS;
   stmt = nullptr;
 
-  // 步骤 1: 查找并验证表
+  // 步骤 1: 查找并验证表或视图
   Table *table = db->find_table(update.relation_name.c_str());
+  View *view = nullptr;
+  
+  // 如果不是表，尝试查找视图
   if (nullptr == table) {
-    LOG_WARN("Table not found", "table_name", update.relation_name.c_str());
+    view = db->find_view(update.relation_name.c_str());
+    if (view != nullptr) {
+      // 收集要更新的列名
+      vector<string> update_column_names;
+      if (!update.update_list.empty()) {
+        for (const auto &field_value : update.update_list) {
+          update_column_names.push_back(field_value.attribute_name);
+        }
+      }
+      
+      // 检查要更新的列是否都可以更新，并获取目标表
+      Table *target_table = nullptr;
+      rc = view->check_updatable_columns(update_column_names, target_table);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("Cannot update specified columns in view", "view_name", update.relation_name.c_str());
+        return rc;
+      }
+      
+      // 使用 check_updatable_columns 返回的目标表
+      table = target_table;
+      LOG_INFO("Updating view %s, target table is %s", update.relation_name.c_str(), table->name());
+    }
+  }
+  
+  if (nullptr == table) {
+    LOG_WARN("Table or view not found", "name", update.relation_name.c_str());
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
   const TableMeta &meta = table->table_meta();
   std::vector<UpdateFieldInfo> update_fields;
 
-  // 创建绑定上下文，用于表达式绑定
+  // 创建绑定上下文,用于表达式绑定
   BinderContext binder_context;
-  binder_context.add_table(table);
+  // 如果是视图,添加视图而不是基础表
+  if (view != nullptr) {
+    binder_context.add_view(view);
+  } else {
+    binder_context.add_table(table);
+  }
   binder_context.set_db(db);
   ExpressionBinder expression_binder(binder_context);
 
   // 步骤 2: 处理新的 update_list（多字段）
   if (!update.update_list.empty()) {
     for (auto &field_value : update.update_list) {
-      const FieldMeta *field = meta.field(field_value.attribute_name.c_str());
-      if (nullptr == field) {
-        LOG_WARN("Field not found in table", "field_name", field_value.attribute_name.c_str(), 
-                 "table_name", update.relation_name.c_str());
-        return RC::SCHEMA_FIELD_NOT_EXIST;
+      const FieldMeta *field = nullptr;
+      
+      // 如果是视图更新，使用视图的字段映射获取 FieldMeta
+      if (view != nullptr) {
+        Table *mapped_table = nullptr;
+        const FieldMeta *mapped_field = nullptr;
+        rc = view->get_field_mapping(field_value.attribute_name, mapped_table, mapped_field);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("Failed to get field mapping for view column", 
+                   "column_name", field_value.attribute_name.c_str(),
+                   "view_name", update.relation_name.c_str());
+          return rc;
+        }
+        
+        // 验证映射的表是否为目标表
+        if (mapped_table != table) {
+          LOG_WARN("Field mapping target table mismatch", 
+                   "column_name", field_value.attribute_name.c_str());
+          return RC::INTERNAL;
+        }
+        
+        field = mapped_field;
+      } else {
+        // 直接从表的元数据获取字段
+        field = meta.field(field_value.attribute_name.c_str());
+        if (nullptr == field) {
+          LOG_WARN("Field not found in table", "field_name", field_value.attribute_name.c_str(), 
+                   "table_name", update.relation_name.c_str());
+          return RC::SCHEMA_FIELD_NOT_EXIST;
+        }
       }
 
       // 绑定表达式
@@ -88,10 +149,11 @@ RC UpdateStmt::create(Db *db, UpdateSqlNode &update, Stmt *&stmt)
 
       // 类型检查：如果表达式类型与字段类型不匹配，添加类型转换
       if (bound_expr->value_type() != field->type()) {
+        ExprType bound_expr_type = bound_expr->type();
         // 尝试创建类型转换表达式
         unique_ptr<Expression> cast_expr(new CastExpr(std::move(bound_expr), field->type()));
         // 如果表达式是常量值，可以提前计算出值
-        if (bound_expr->type() == ExprType::VALUE) {
+        if (bound_expr_type == ExprType::VALUE) {
           Value val;
           rc = cast_expr->try_get_value(val);
           if (OB_FAIL(rc)) {
@@ -109,35 +171,6 @@ RC UpdateStmt::create(Db *db, UpdateSqlNode &update, Stmt *&stmt)
       info.value = std::move(bound_expr);
       update_fields.push_back(std::move(info));
     }
-  } 
-  // 步骤 3: 处理旧的 attribute_name 和 value（向后兼容）
-  else if (!update.attribute_name.empty()) {
-    const FieldMeta *field = meta.field(update.attribute_name.c_str());
-    if (nullptr == field) {
-      LOG_WARN("Field not found in table", "field_name", update.attribute_name.c_str(), 
-               "table_name", update.relation_name.c_str());
-      return RC::SCHEMA_FIELD_NOT_EXIST;
-    }
-
-    // 旧的处理方式：直接使用 Value，先进行类型检查和转换，再包装成 ValueExpr
-    Value new_value = update.value;
-    if (field->type() != new_value.attr_type()) {
-      Value casted_value;
-      casted_value.set_type(field->type());
-      rc = Value::cast_to(new_value, field->type(), casted_value);
-      if (RC::SUCCESS != rc) {
-        LOG_WARN("Type mismatch for field", "field_name", field->name(), 
-                 "expected_type", attr_type_to_string(field->type()), 
-                 "actual_type", attr_type_to_string(new_value.attr_type()));
-        return RC::SCHEMA_FIELD_TYPE_MISMATCH;
-      }
-      new_value = casted_value;
-    }
-
-    UpdateFieldInfo info;
-    info.field = field;
-    info.value = unique_ptr<Expression>(new ValueExpr(new_value));
-    update_fields.push_back(std::move(info));
   } else {
     LOG_WARN("No update fields specified");
     return RC::INVALID_ARGUMENT;
@@ -145,7 +178,12 @@ RC UpdateStmt::create(Db *db, UpdateSqlNode &update, Stmt *&stmt)
   
   // 步骤 4: 使用 FilterStmt::create 创建 WHERE 条件
   vector<pair<RelationWithAlias, Table *>> table_alias_vec;
-  table_alias_vec.emplace_back(make_pair(RelationWithAlias{table->name(), ""}, table));
+  // 如果是视图更新,传入视图的原始名称和基础表，后续在 FilterStmt 会根据名称找到视图
+  if (view != nullptr) {
+    table_alias_vec.emplace_back(make_pair(RelationWithAlias{update.relation_name, ""}, table));
+  } else {
+    table_alias_vec.emplace_back(make_pair(RelationWithAlias{table->name(), ""}, table));
+  }
 
   FilterStmt *filter_stmt = nullptr;
   rc = FilterStmt::create(db, table, &table_alias_vec, update.conditions.data(),
@@ -156,7 +194,7 @@ RC UpdateStmt::create(Db *db, UpdateSqlNode &update, Stmt *&stmt)
   }
 
   // 步骤 5: 创建并返回UpdateStmt对象
-  stmt = new (std::nothrow) UpdateStmt(table, std::move(update_fields), filter_stmt);
+  stmt = new (std::nothrow) UpdateStmt(table, std::move(update_fields), filter_stmt, view);
   if (nullptr == stmt) {
     rc = RC::NOMEM;
     LOG_WARN("Failed to allocate memory for UpdateStmt");

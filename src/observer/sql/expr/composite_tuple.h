@@ -37,6 +37,17 @@ public:
   /// @brief 保留移动赋值函数
   CompositeTuple &operator=(CompositeTuple &&) = default;
 
+  TupleType tuple_type() const override { return TupleType::COMPOSITE; }
+
+  void get_child_tuples(vector<Tuple *> &child_tuples) const override
+  {
+    for (const auto &tuple : tuples_) {
+      if (tuple != nullptr) {
+        child_tuples.push_back(tuple.get());
+      }
+    }
+  }
+
   int cell_num() const override;
   RC  cell_at(int index, Value &cell) const override;
   RC  spec_at(int index, TupleCellSpec &spec) const override;

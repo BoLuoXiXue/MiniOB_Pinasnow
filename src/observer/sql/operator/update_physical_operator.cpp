@@ -69,7 +69,15 @@ RC UpdatePhysicalOperator::open(Trx *trx)
             children_.front()->close();
             return RC::INTERNAL;
         }
-        RowTuple *row_tuple = static_cast<RowTuple*>(tuple);
+        
+        // 从 tuple 中递归查找对应表的 RowTuple
+        RowTuple *row_tuple = Tuple::find_row_tuple(tuple, table_);
+        if (nullptr == row_tuple) {
+            LOG_WARN("Failed to find RowTuple for table %s in the tuple structure", table_->name());
+            children_.front()->close();
+            return RC::INTERNAL;
+        }
+        
         target_rids_.push_back(row_tuple->record().rid());
     }
 

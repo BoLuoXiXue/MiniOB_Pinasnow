@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/common/meta_util.h"
 #include "storage/table/table.h"
 #include "storage/table/table_meta.h"
+#include "storage/view/view.h"
 #include "storage/trx/trx.h"
 #include "storage/clog/disk_log_handler.h"
 #include "storage/clog/integrated_log_replayer.h"
@@ -33,6 +34,10 @@ using namespace common;
 Db::~Db()
 {
   for (auto &iter : opened_tables_) {
+    delete iter.second;
+  }
+
+  for (auto &iter : views_) {
     delete iter.second;
   }
 
@@ -225,6 +230,60 @@ Table *Db::find_table(int32_t table_id) const
     if (pair.second->table_id() == table_id) {
       return pair.second;
     }
+  }
+  return nullptr;
+}
+
+RC Db::create_view(const char *view_name, const vector<string> &column_names, const SelectStmt &select_sql)
+{
+  // 检查视图是否已存在
+  if (views_.find(view_name) != views_.end()) {
+    LOG_WARN("View already exists: %s", view_name);
+    return RC::SCHEMA_TABLE_EXIST;
+  }
+
+  // 创建视图对象
+  View *view = new View();
+  RC    rc   = view->init(view_name, column_names, &select_sql, this);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("Failed to init view: %s, rc=%s", view_name, strrc(rc));
+    delete view;
+    return rc;
+  }
+
+  // 保存视图
+  views_[view_name] = view;
+  LOG_INFO("Successfully created view: %s", view_name);
+  return RC::SUCCESS;
+}
+
+RC Db::drop_view(const char *view_name)
+{
+  // 查找视图是否存在
+  auto iter = views_.find(view_name);
+  if (iter == views_.end()) {
+    LOG_WARN("View not found: %s", view_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  // 获取视图对象
+  View *view = iter->second;
+
+  // 从 map 中移除
+  views_.erase(iter);
+
+  // 释放视图对象内存
+  delete view;
+
+  LOG_INFO("Successfully dropped view: %s", view_name);
+  return RC::SUCCESS;
+}
+
+View *Db::find_view(const char *view_name) const
+{
+  auto iter = views_.find(view_name);
+  if (iter != views_.end()) {
+    return iter->second;
   }
   return nullptr;
 }
