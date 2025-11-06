@@ -26,8 +26,8 @@ using namespace common;
 Table *BinderContext::find_table(const char *table_name) const
 {
   // 若传入的 table_name 是别名，则替换为真实表名
-  if(table_alias_map_.count(table_name)) {
-    table_name = table_alias_map_.at(table_name).c_str();
+  if(table_alias_map_.count(string(table_name))) {
+    table_name = table_alias_map_.at(string(table_name)).c_str();
   }
 
   // 定义查找谓词，会捕获 table_name 参数
@@ -46,8 +46,8 @@ Table *BinderContext::find_table(const char *table_name) const
 View *BinderContext::find_view(const char *view_name) const
 {
   // 若传入的 view_name 是别名，则替换为真实视图名
-  if(table_alias_map_.count(view_name)) {
-    view_name = table_alias_map_.at(view_name).c_str();
+  if(view_alias_map_.count(string(view_name))) {
+    view_name = view_alias_map_.at(string(view_name)).c_str();
   }
 
   // 定义查找谓词，会捕获 view_name 参数
@@ -219,6 +219,29 @@ RC ExpressionBinder::bind_star_expression(
     }
   }
 
+  // 处理视图别名
+  for (const auto &pair : context_.view_alias_map()) {
+    const string &alias = pair.first;
+    const string &real_name = pair.second;
+
+    // 查找刚才添加的字段，设置视图别名
+    for (const auto &expr_ptr : bound_expressions) {
+      if (expr_ptr->type() == ExprType::FIELD) {
+        auto field_expr = static_cast<FieldExpr *>(expr_ptr.get());
+        if (field_expr->is_view_field()) {
+          const View *view = field_expr->view();
+          if (view != nullptr && 0 == strcasecmp(view->name().c_str(), real_name.c_str())) {
+            // 暂时不进行设置
+            if (alias.size() > 0) {
+              // field_expr->set_table_alias(alias);
+              LOG_WARN("view alias not set yet");
+            }
+          }
+        }
+      }
+    }
+  }
+
   return RC::SUCCESS;
 }
 
@@ -237,7 +260,7 @@ RC ExpressionBinder::bind_unbound_field_expression(
   // 先尝试查找表
   Table *table = nullptr;
   View *view = nullptr;
-  string original_table_name;  // 保存用户输入的原始表名（可能是别名）
+  string original_table_name;  // 保存用户输入的原始表名或视图名（可能是别名）
   
   if (is_blank(table_name)) {
     // 从 query_tables 中按顺序查找该字段，外来的 table 会在 query_tables 的后面，所以这里优先使用本查询的 table
@@ -266,15 +289,25 @@ RC ExpressionBinder::bind_unbound_field_expression(
       return RC::SCHEMA_FIELD_MISSING;
     }
 
-    // 查看找到的表有没有别名
-    for (const auto &pair : context_.table_alias_map()) {
-      if (0 == strcasecmp(pair.second.c_str(), table->name())) {
-        original_table_name = pair.first;  // 使用别名
-        break;
+    if(table != nullptr) {
+      // 查看找到的表有没有别名
+      for (const auto &pair : context_.table_alias_map()) {
+        if (0 == strcasecmp(pair.second.c_str(), table->name())) {
+          original_table_name = pair.first;  // 使用别名
+          break;
+        }
+      }
+    } else if(view != nullptr) {
+      // 查看找到的视图有没有别名
+      for (const auto &pair : context_.view_alias_map()) {
+        if (0 == strcasecmp(pair.second.c_str(), view->name().c_str())) {
+          original_table_name = pair.first;  // 使用别名
+          break;
+        }
       }
     }
   } else {
-    // 保存原始表名（可能是别名）
+    // 保存原始表或者视图名（可能是别名）
     original_table_name = table_name;
     
     // 先尝试查找表
@@ -305,12 +338,22 @@ RC ExpressionBinder::bind_unbound_field_expression(
       }
     } else if (view != nullptr) {
       // 处理视图的通配符：展开视图的所有列
+      size_t start_index = bound_expressions.size();  // 记录开始位置
       const vector<string> &column_names = view->column_names();
       for (size_t i = 0; i < column_names.size(); i++) {
         FieldExpr *field_expr = new FieldExpr(view, static_cast<int>(i), column_names[i]);
         field_expr->set_name(column_names[i]);
-        field_expr->set_alias(expr->alias());
+        field_expr->set_alias("");  // 通配符展开的字段没有别名
         bound_expressions.emplace_back(field_expr);
+      }
+      // 为通配符展开的所有字段设置视图别名（如果原始使用了别名）
+      if (!original_table_name.empty() && original_table_name != view->name()) {
+        for (size_t i = start_index; i < bound_expressions.size(); ++i) {
+          if (bound_expressions[i]->type() == ExprType::FIELD) {
+        auto field_expr = static_cast<FieldExpr *>(bound_expressions[i].get());
+        field_expr->set_table_alias(original_table_name);
+          }
+        }
       }
     }
   } else {
@@ -344,6 +387,14 @@ RC ExpressionBinder::bind_unbound_field_expression(
       FieldExpr *field_expr = new FieldExpr(view, column_index, field_name);
       field_expr->set_name(field_name);
       field_expr->set_alias(expr->alias());
+      
+      // 如果原始使用了别名（即 original_table_name 不等于真实视图名），则保存别名
+      if (!original_table_name.empty() && original_table_name != view->name()) {
+        // field_expr->set_table_alias(original_table_name);
+        // 暂时不进行设置
+        LOG_WARN("view alias not set yet");
+      }
+      
       bound_expressions.emplace_back(field_expr);
     }
   }

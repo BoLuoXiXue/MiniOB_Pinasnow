@@ -118,6 +118,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
   const vector<Table *> &tables = select_stmt->tables();
   const vector<string>  &table_aliases = select_stmt->table_aliases();
   const vector<View *>  &views         = select_stmt->views();
+  const vector<string>  &view_aliases  = select_stmt->view_aliases();
 
   int i = 0;
   // 先处理所有表
@@ -139,7 +140,7 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
   // 再处理所有视图
   for (View *view : views) {
-    unique_ptr<LogicalOperator> view_get_oper(new ViewGetLogicalOperator(view));
+    unique_ptr<LogicalOperator> view_get_oper(new ViewGetLogicalOperator(view, view_aliases[i - tables.size()]));
     
     if (table_oper == nullptr) {
       // 第一个视图,直接赋值

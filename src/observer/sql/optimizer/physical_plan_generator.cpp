@@ -709,6 +709,7 @@ RC PhysicalPlanGenerator::create_plan(ViewGetLogicalOperator &view_get_oper, uni
   if (!predicates.empty()) {
     view_scan_oper->set_predicates(std::move(predicates));
   }
+  view_scan_oper->set_view_alias(view_get_oper.view_alias());
   
   oper = unique_ptr<PhysicalOperator>(view_scan_oper);
   LOG_TRACE("use view scan for view");

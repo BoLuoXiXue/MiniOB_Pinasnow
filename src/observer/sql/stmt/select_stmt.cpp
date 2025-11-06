@@ -51,6 +51,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   vector<Table *>                tables;
   vector<string>                 table_aliases_; 
   vector<View *>                 views;   // 新增:记录视图
+  vector<string>                 view_aliases_;
   vector<pair<RelationWithAlias, Table *>> table_alias_vec;
   for (size_t i = 0; i < select_sql.relations.size(); i++) {
     const char *table_name = select_sql.relations[i].relation_name.c_str();
@@ -73,6 +74,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
         
         // 处理视图别名
         const string &alias_name = select_sql.relations[i].alias_name;
+        view_aliases_.push_back(alias_name);
         if (!alias_name.empty()) {
           RC rc = binder_context.add_view_alias(table_name, alias_name);
           if (rc != RC::SUCCESS) {
@@ -258,6 +260,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   select_stmt->tables_.swap(tables);
   select_stmt->table_aliases_.swap(table_aliases_); // 保存表别名
   select_stmt->views_.swap(views);  // 新增：设置视图列表
+  select_stmt->view_aliases_.swap(view_aliases_);  // 新增：设置视图别名
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt; // 使用旧的成员变量
   select_stmt->having_filter_stmt_ = having_filter_stmt; // 设置 HAVING 子句的 FilterStmt

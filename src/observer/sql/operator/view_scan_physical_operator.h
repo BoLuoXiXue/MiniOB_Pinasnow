@@ -42,6 +42,7 @@ public:
   RC tuple_schema(TupleSchema &schema) const override;
 
   void set_predicates(vector<unique_ptr<Expression>> &&exprs);
+  void set_view_alias(const string &view_alias) { view_alias_ = view_alias; }
 
 private:
   RC filter(Tuple *tuple, bool &result);
@@ -50,4 +51,5 @@ private:
   View *view_ = nullptr;  ///< 要扫描的视图
   vector<unique_ptr<Expression>> predicates_;  ///< 谓词表达式
   Tuple *outer_tuple_ = nullptr;  ///< 外部 tuple，用于子查询场景
+  string view_alias_;  ///< 视图别名（如果使用了别名）
 };
