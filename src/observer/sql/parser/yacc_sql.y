@@ -111,7 +111,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         FLOAT_T
         VECTOR_T
         DATE_T
-  TEXT_T
+        TEXT_T
         HELP
         EXIT
         DOT //QUOTE
@@ -796,6 +796,12 @@ expression_with_alias:
       $1->set_alias($2);
       $$ = $1;
     }
+    // 为避免 DATA 作为别名而被当成关键字识别而写
+    | expression AS DATA
+    {
+      $1->set_alias("data");
+      $$ = $1;
+    }
     ;
 
 expression_list:
@@ -847,6 +853,9 @@ expression:
     }
     | '*' {
       $$ = new StarExpr();
+    }
+    | ID DOT '*' {
+      $$ = new StarExpr($1);
     }
     // 改为只接受“无符号字面量”，避免与一元负号产生二义性
     | unsigned_value {
