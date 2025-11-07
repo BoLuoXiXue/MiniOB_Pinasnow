@@ -37,8 +37,6 @@ public:
           const IndexMeta &index_meta,
           const std::vector<const FieldMeta *> &field_metas) override;
 
-  // vector<RID> ann_search(const std::string &base_text, size_t limit) { return vector<RID>(); }
-
   RC close();
 
   RC insert_entry(const char *record, const RID *rid, int &docLength) override;
@@ -53,12 +51,14 @@ public:
   // --- 暴露 B+ 树以供 Scan 算子使用 ---
   BplusTreeHandler& doc_to_len_tree() { return doc_to_len_tree_; }
   BplusTreeHandler& token_to_docs_tree() { return token_to_docs_tree_; }
+  BplusTreeHandler& tf_tree() { return tf_tree_; } 
+  JiebaTokenizer& tokenizer() { return tokenizer_; }
 
 private:
   bool                       inited_ = false;
   Table                     *table_  = nullptr;
-  // std::shared_ptr<Tokenizer> tokenizer_;
   JiebaTokenizer             tokenizer_;
   BplusTreeHandler           token_to_docs_tree_; // 倒排索引 (Token -> list<RID>)
   BplusTreeHandler           doc_to_len_tree_;    // 文档元数据 (RID -> DocLength)
+  BplusTreeHandler           tf_tree_;            // (Token, RID) -> TF
 };

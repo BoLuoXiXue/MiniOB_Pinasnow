@@ -16,6 +16,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/record/record.h"
 #include "storage/record/lob_handler.h" // 包含 LOB Handler
 #include "common/type/lob_ref.h"     // 包含 LobRef 定义
+#include <map>
+#include <cstring>
 
 // 构造函数：初始化分词器
 FullTextIndex::FullTextIndex()
@@ -35,6 +37,7 @@ RC FullTextIndex::close()
     if (inited_) {
         token_to_docs_tree_.close();
         doc_to_len_tree_.close();
+        tf_tree_.close();
         inited_ = false;
         LOG_INFO("FullTextIndex closed", "index", index_meta_.name());
     }
@@ -96,6 +99,21 @@ RC FullTextIndex::create(Table *table,
         return rc;
     }
 
+    // 3. 创建 TF 索引 ((Token, RID) -> TF)
+    std::string tf_file = std::string(file_name) + ".idx_tf";
+    // Key 是 (Token, RID)
+    std::vector<AttrType> tf_key_types = {AttrType::CHARS, AttrType::INTS, AttrType::INTS};
+    std::vector<int32_t> tf_key_lengths = {MAX_TOKEN_LENGTH, sizeof(PageNum), sizeof(SlotNum)};
+    
+    rc = tf_tree_.create(log_handler, bpm, tf_file.c_str(),
+                         tf_key_types, tf_key_lengths);
+    if (rc != RC::SUCCESS) {
+        LOG_WARN("Failed to create tf index btree", "file", tf_file.c_str(), "rc", strrc(rc));
+        token_to_docs_tree_.close();
+        doc_to_len_tree_.close();
+        return rc;
+    }
+
     inited_ = true;
     LOG_INFO("FullTextIndex created successfully", "index", index_meta.name());
     return RC::SUCCESS;
@@ -132,6 +150,16 @@ RC FullTextIndex::open(Table *table,
     if (rc != RC::SUCCESS) {
         LOG_WARN("Failed to open doc metadata index btree", "file", doc_file.c_str(), "rc", strrc(rc));
         token_to_docs_tree_.close();
+        return rc;
+    }
+
+    // 3. 打开 TF 索引
+    std::string tf_file = std::string(file_name) + ".idx_tf";
+    rc = tf_tree_.open(log_handler, bpm, tf_file.c_str());
+    if (rc != RC::SUCCESS) {
+        LOG_WARN("Failed to open tf index btree", "file", tf_file.c_str(), "rc", strrc(rc));
+        token_to_docs_tree_.close();
+        doc_to_len_tree_.close();
         return rc;
     }
 
@@ -204,6 +232,15 @@ RC FullTextIndex::insert_entry(const char *record_data, const RID *rid, int &doc
         return rc;
     }
 
+    // 3a. 计算 TF (Term Frequency)
+    const int32_t MAX_TOKEN_LENGTH = 100;
+    std::map<std::string, int> tf_counts;
+    for (const std::string &token : tokens) {
+        if (token.length() <= MAX_TOKEN_LENGTH) {
+            tf_counts[token]++;
+        }
+    }
+
     // 4. 存储文档长度 (DocLength)
     // BplusTreeHandler::insert_entry 内部会创建 BplusTreeMiniTransaction，
     // 确保此操作被写入 WAL。
@@ -219,21 +256,39 @@ RC FullTextIndex::insert_entry(const char *record_data, const RID *rid, int &doc
     }
 
     // 5. 存储倒排索引 (Token -> RID)
-    const int32_t MAX_TOKEN_LENGTH = 100;
     char token_buffer[MAX_TOKEN_LENGTH]; // 创建固定长度的缓冲区
-    for (const std::string &token : tokens) {
-        if (token.length() > MAX_TOKEN_LENGTH) continue;
+    char tf_key_buffer[MAX_TOKEN_LENGTH + sizeof(RID)]; // (token, rid) 复合键
+    // 遍历 tf_counts map，而不是 tokens vector
+    for (const auto& pair : tf_counts) {
+        const std::string& token = pair.first;
+        int tf_count = pair.second;
 
+        // 5a. 存储倒排索引 (Token -> RID)
         // Key 是 token, Value 是 rid
-        // rc = token_to_docs_tree_.insert_entry(token.c_str(), rid);
-        
-        // 使用缓冲区 来存储 token
-        memset(token_buffer, 0, MAX_TOKEN_LENGTH); // 1. 用 \0 填充
-        memcpy(token_buffer, token.c_str(), token.length()); // 2. 复制 token 内容
-        rc = token_to_docs_tree_.insert_entry(token_buffer, rid); // 3. 传入固定长度的 buffer
+        memset(token_buffer, 0, MAX_TOKEN_LENGTH);
+        memcpy(token_buffer, token.c_str(), token.length());
+        rc = token_to_docs_tree_.insert_entry(token_buffer, rid);
         
         if (rc != RC::SUCCESS && rc != RC::RECORD_DUPLICATE_KEY) {
             LOG_WARN("Failed to insert token to inverted index", "token", token.c_str(), "rc", strrc(rc));
+        }
+
+        // 5b. 存储 TF 索引 ((Token, RID) -> TF)
+        // Key 是 (token, rid) 复合键
+        memset(tf_key_buffer, 0, sizeof(tf_key_buffer));
+        memcpy(tf_key_buffer, token.c_str(), token.length()); // Key part 1: token
+        memcpy(tf_key_buffer + MAX_TOKEN_LENGTH, rid, sizeof(RID)); // Key part 2: rid
+        
+        // Value 是 TF
+        RID fake_rid_with_tf(tf_count, 0);
+        
+        // BplusTreeHandler::insert_entry 内部会用 (tf_key_buffer, &fake_rid_with_tf) 
+        // 构造一个 *新* 的复合键，但因为 tf_key_buffer 已经唯一，
+        // 并且 B+ 树的值槽是 RID 大小，所以这能正确存入 TF。
+        rc = tf_tree_.insert_entry(tf_key_buffer, &fake_rid_with_tf);
+
+        if (rc != RC::SUCCESS && rc != RC::RECORD_DUPLICATE_KEY) {
+            LOG_WARN("Failed to insert token to tf index", "token", token.c_str(), "rc", strrc(rc));
         }
     }
 
@@ -298,6 +353,15 @@ RC FullTextIndex::delete_entry(const char *record_data, const RID *rid, int &doc
         return rc;
     }
 
+    // 3a. 获取唯一 Tokens
+    const int32_t MAX_TOKEN_LENGTH = 100;
+    std::set<std::string> unique_tokens;
+    for (const std::string &token : tokens) {
+        if (token.length() <= MAX_TOKEN_LENGTH) {
+            unique_tokens.insert(token);
+        }
+    }
+
     docLength = static_cast<int>(tokens.size()); // **设置 out-param**
 
     // 4. 删除文档长度 (DocLength)
@@ -320,21 +384,37 @@ RC FullTextIndex::delete_entry(const char *record_data, const RID *rid, int &doc
     }
 
     // 5. 删除倒排索引 (Token -> RID)
-    const int32_t MAX_TOKEN_LENGTH = 100;
     char token_buffer[MAX_TOKEN_LENGTH];
-    for (const std::string &token : tokens) {
-        if (token.length() > MAX_TOKEN_LENGTH) continue;
-
-        // 同样，此调用 也是事务性的 (WAL-logged)。
-        // rc = token_to_docs_tree_.delete_entry(token.c_str(), rid);
-        
-        // 使用缓冲区
-        memset(token_buffer, 0, MAX_TOKEN_LENGTH); // 1. 用 \0 填充
-        memcpy(token_buffer, token.c_str(), token.length()); // 2. 复制 token 内容
-        rc = token_to_docs_tree_.delete_entry(token_buffer, rid); // 3. 传入固定长度的 buffer
+    char tf_key_buffer[MAX_TOKEN_LENGTH + sizeof(RID)]; // (token, rid) 复合键
+    // 遍历 unique_tokens set，而不是 tokens vector
+    for (const std::string &token : unique_tokens) {
+        // 5a. 删除倒排索引 (Token -> RID)
+        memset(token_buffer, 0, MAX_TOKEN_LENGTH);
+        memcpy(token_buffer, token.c_str(), token.length());
+        rc = token_to_docs_tree_.delete_entry(token_buffer, rid);
         
         if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
             LOG_WARN("Failed to delete token from inverted index", "token", token.c_str(), "rc", strrc(rc));
+        }
+
+        // 5b. 删除 TF 索引 ((Token, RID) -> TF)
+        // Key 是 (token, rid) 复合键
+        memset(tf_key_buffer, 0, sizeof(tf_key_buffer));
+        memcpy(tf_key_buffer, token.c_str(), token.length());
+        memcpy(tf_key_buffer + MAX_TOKEN_LENGTH, rid, sizeof(RID));
+
+        // B+ 树的 delete_entry 需要 (Key, Value) 对
+        // 我们必须先 Get 才能 Delete
+        std::list<RID> found_tfs;
+        rc = tf_tree_.get_entry(tf_key_buffer, sizeof(tf_key_buffer), found_tfs);
+
+        if (rc == RC::SUCCESS && !found_tfs.empty()) {
+            rc = tf_tree_.delete_entry(tf_key_buffer, &found_tfs.front());
+            if (rc != RC::SUCCESS && rc != RC::RECORD_NOT_EXIST) {
+                LOG_WARN("Failed to delete token from tf index", "token", token.c_str(), "rc", strrc(rc));
+            }
+        } else if (rc != RC::RECORD_NOT_EXIST) {
+            LOG_WARN("Failed to get tf for delete", "token", token.c_str(), "rc", strrc(rc));
         }
     }
 
@@ -346,6 +426,7 @@ RC FullTextIndex::sync()
     RC rc = token_to_docs_tree_.sync();
     if (rc != RC::SUCCESS) return rc;
     rc = doc_to_len_tree_.sync();
+    rc = tf_tree_.sync();
     return rc;
 }
 

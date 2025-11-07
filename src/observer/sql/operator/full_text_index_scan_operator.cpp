@@ -3,6 +3,7 @@
 #include "storage/db/db.h"
 #include <cmath>
 #include <set>
+#include <cstring>
 
 FullTextIndexScanOperator::FullTextIndexScanOperator(Table *table, FullTextIndex *index, ReadWriteMode mode,
                                                      unique_ptr<ExprMatchAgainst> match_expr)
@@ -48,11 +49,8 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
   std::string query_str = query_val.get_string();
   std::vector<std::string> query_tokens;
   
-  // 访问索引的分词器 (在 FullTextIndex 中实现)
-  // 注意：我们需要修改 FullTextIndex.h，使其 tokenizer_ 可访问
-  // 为简单起见，我们在这里 new 一个
-  JiebaTokenizer tokenizer;
-  rc = tokenizer.cut(query_str, query_tokens);
+  // *** [!!] 修改点 2：使用 index_ 中的分词器实例 ***
+  rc = index_->tokenizer().cut(query_str, query_tokens);
   if (rc != RC::SUCCESS) return rc;
 
   // 2. BM25 常量
@@ -60,9 +58,10 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
   const double b = 0.75;
 
   // 3. 从 FullTextIndex 获取 B+ 树
-  // (这需要 FullTextIndex 暴露其 B+ 树，我们将在 h 文件中添加 getter)
   BplusTreeHandler& doc_tree = index_->doc_to_len_tree();
   BplusTreeHandler& inv_tree = index_->token_to_docs_tree();
+  // *** [!!] 修改点 3：获取 TF 树 ***
+  BplusTreeHandler& tf_tree = index_->tf_tree();
 
   // 4. 从 IndexMeta 获取真实的全局统计数据
   const IndexMeta& index_meta = index_->index_meta();
@@ -75,28 +74,32 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
     }
   
   // 5. 收集 Posting Lists 并计算 IDF
-  std::map<std::string, std::list<RID>> posting_lists;
+  // std::map<std::string, std::list<RID>> posting_lists; // 不再需要存储这个
   std::map<std::string, double> idf;
   std::set<RID, decltype([](const RID& a, const RID& b){ return RID::compare(&a, &b) < 0; })> all_docs;
+
+  const int32_t MAX_TOKEN_LENGTH = 100; // 必须与 create 时一致
 
   for (const std::string& token : query_tokens) {
     if (idf.count(token)) continue; // 跳过重复的查询词
 
-    std::list<RID> doc_list;
-    rc = inv_tree.get_entry(token.c_str(), token.length(), doc_list);
+    // 键必须与 B+ 树的键长度匹配
+    char token_buffer[MAX_TOKEN_LENGTH];
+    memset(token_buffer, 0, MAX_TOKEN_LENGTH);
+    memcpy(token_buffer, token.c_str(), token.length());
+
+    std::list<RID> doc_list; // 这将包含 RIDs
+    rc = inv_tree.get_entry(token_buffer, MAX_TOKEN_LENGTH, doc_list);
     
     double n_q_i = 0.0;
     if (rc == RC::SUCCESS) {
       n_q_i = static_cast<double>(doc_list.size());
-      posting_lists[token] = std::move(doc_list);
-      for(const auto& rid : posting_lists[token]) {
+      for(const auto& rid : doc_list) {
         all_docs.insert(rid);
       }
     }
     
-    // 计算 IDF
-    // idf[token] = log( (N - n_q_i + 0.5) / (n_q_i + 0.5) + 1.0 );
-    idf[token] = log( (N - n_q_i + 0.5) / (n_q_i + 0.5) );
+    idf[token] = log( 1.0 + (N - n_q_i + 0.5) / (n_q_i + 0.5) );
   }
 
   // 6. 遍历所有匹配的文档，计算 TF 并累加得分
@@ -110,17 +113,30 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
       LOG_WARN("Could not find doc length for RID", "rid", doc_id.to_string().c_str());
       continue;
     }
+    // 我们的 doc_length 存在 fake_rid.page_num 中
     double D = static_cast<double>(doc_len_rids.front().page_num);
     double K = k1 * ((1.0 - b) + b * D / avgdl);
     
     // 6b. 遍历查询词
     for (const std::string& token : query_tokens) {
-      // 6c. 计算词频 f(q_i, D)
+      // 6c. *** [!!] 修改点 5：计算词频 f(q_i, D) ***
       double tf = 0.0;
-      if (posting_lists.count(token)) {
-        tf = static_cast<double>(std::count_if(posting_lists[token].begin(), posting_lists[token].end(), 
-            [&doc_id](const RID& rid){ return rid == doc_id; }));
+      
+      // 构造 (token, rid) 复合键
+      char tf_key_buffer[MAX_TOKEN_LENGTH + sizeof(RID)];
+      memset(tf_key_buffer, 0, sizeof(tf_key_buffer));
+      memcpy(tf_key_buffer, token.c_str(), token.length());
+      memcpy(tf_key_buffer + MAX_TOKEN_LENGTH, &doc_id, sizeof(RID));
+
+      std::list<RID> tf_value_list; // B+ 树返回的值 (TF)
+      // 使用 tf_tree_ 获取 TF
+      rc = tf_tree.get_entry(tf_key_buffer, sizeof(tf_key_buffer), tf_value_list);
+
+      if (rc == RC::SUCCESS && !tf_value_list.empty()) {
+          // 我们将 TF 存在了 fake_rid.page_num 中
+          tf = static_cast<double>(tf_value_list.front().page_num);
       }
+      // *** 修复结束 ***
       
       // 6d. 应用 BM25 公式
       if (tf > 0) {
@@ -138,7 +154,6 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
   
   return RC::SUCCESS;
 }
-
 
 RC FullTextIndexScanOperator::next()
 {
@@ -192,7 +207,6 @@ void FullTextIndexScanOperator::set_predicates(vector<unique_ptr<Expression>> &&
   predicates_ = std::move(exprs);
 }
 
-// 复制自 TableScanPhysicalOperator::filter
 RC FullTextIndexScanOperator::filter(Tuple &tuple, bool &result)
 {
   RC    rc = RC::SUCCESS;
