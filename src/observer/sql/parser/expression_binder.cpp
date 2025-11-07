@@ -171,6 +171,23 @@ RC ExpressionBinder::bind_unbound_field_expression(
   const char *table_name = unbound_field_expr->table_name();
   const char *field_name = unbound_field_expr->field_name();
 
+  // 步骤 1: 检查 ORDER BY 是否引用了 SELECT 列表中的别名
+  if (is_blank(table_name) && context_.get_select_expressions() != nullptr) {
+    for (const auto& select_expr : *context_.get_select_expressions()) {
+      
+      const char* alias = select_expr->alias();
+      
+      // 使用 C 风格字符串检查
+      // 检查 alias 指针是否有效、是否非空，并进行不区分大小写的比较
+      if (alias != nullptr && alias[0] != '\0' && 0 == strcasecmp(field_name, alias)) {
+        // 找到了!
+        // 将它移动到 bound_expressions 并返回成功
+        bound_expressions.emplace_back(std::move(expr));
+        return RC::SUCCESS;
+      }
+    }
+  }
+
   Table *table = nullptr;
   if (is_blank(table_name)) {
     // 当前不允许在多表查询中省略字段的表名

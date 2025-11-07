@@ -965,6 +965,13 @@ expression:
     | aggregate_expression {
       $$ = $1;
     }
+    | MATCH_T LBRACE expression RBRACE AGAINST_T LBRACE expression RBRACE
+    {
+      // 直接创建一个 ExprMatchAgainst 表达式对象 
+      $$ = new ExprMatchAgainst(unique_ptr<Expression>($3), unique_ptr<Expression>($7));
+      // 像其他表达式规则一样，设置位置信息
+      $$->set_name(token_name(sql_string, &@$));
+    }
     ;
 
 aggregate_expression:

@@ -512,12 +512,22 @@ RC OrderByPhysicalOperator::read_tuple_from_file(int fd, ValueListTuple &tuple)
 
     // 读取数据
     if (length > 0) {
-      char *data = new char[length];
-      ret        = readn(fd, data, length);
+      // char *data = new char[length];
+      char *data = nullptr;
+      bool is_string_type = (attr_type == AttrType::CHARS || attr_type == AttrType::TEXTS);
+      if (is_string_type) {
+        data = new char[length + 1]; // 为 \0 分配额外空间
+      } else {
+        data = new char[length];
+      }
+      ret = readn(fd, data, length);
       if (ret != 0) {
         delete[] data;
         LOG_WARN("failed to read data, errno=%d", ret);
         return RC::IOERR_READ;
+      }
+      if (is_string_type) {
+        data[length] = '\0'; // 添加空终止符
       }
       cell.set_data(data, length);
       delete[] data;

@@ -102,6 +102,10 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
     }
   }
 
+  // 将已绑定的 SELECT 列表（包含别名）注册到上下文中
+  // 这样后续的 ORDER BY 绑定器才能看到它们
+  binder_context.set_select_expressions(bound_expressions);
+
   // 注意这里并没有对 group by 表达式进行检查，目前的实现 group 
   // 对 group by 表达式进行绑定
   vector<unique_ptr<Expression>> group_by_expressions;

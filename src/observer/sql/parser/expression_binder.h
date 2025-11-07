@@ -45,11 +45,24 @@ public:
   Db *get_db() const { return db_; }
   const vector<Table *> &query_tables() const { return query_tables_; }
 
+  /**
+   * @brief 设置 SELECT 列表的表达式，用于 ORDER BY 解析别名
+   */
+  void set_select_expressions(const vector<unique_ptr<Expression>> &expressions) {
+    select_expressions_ = &expressions;
+  }
+  const vector<unique_ptr<Expression>>* get_select_expressions() const {
+    return select_expressions_;
+  }
+
 private:
   vector<Table *> query_tables_;
   // 表别名到表名的映射，用于在绑定表达式时解析表别名
   unordered_map<string, string> table_alias_map_;
   Db *db_ = nullptr;
+
+  // 指向 SelectStmt 中已绑定的 SELECT 列表表达式
+  const vector<unique_ptr<Expression>> *select_expressions_ = nullptr;
 };
 
 /**
