@@ -42,7 +42,7 @@ RC VectorType::to_string(const Value &val, string &result) const
   result = "[";
   for (int i = 0; i < dimension; i++) {
     if (i > 0)
-      result += ", ";
+      result += ",";
 
     // 使用科学计数法格式化，保留5位小数
     std::ostringstream oss;
