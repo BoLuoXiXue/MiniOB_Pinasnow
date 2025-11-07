@@ -332,8 +332,8 @@ public:
   RC spec_at(int index, TupleCellSpec &spec) const override
   {
     const FieldExpr *field_expr = speces_[index];
-    // 使用 field_expr->table_name() 而不是 table_->name()，这样会优先使用别名
-    spec = TupleCellSpec(field_expr->table_name(), field_expr->field_name());
+    // 使用 table_name_，以支持表别名
+    spec = TupleCellSpec(table_name_.c_str(), field_expr->field_name());
     return RC::SUCCESS;
   }
 
