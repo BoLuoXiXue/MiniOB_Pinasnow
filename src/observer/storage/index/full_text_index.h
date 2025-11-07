@@ -11,7 +11,9 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include "storage/index/index.h"
-#include "tokenizer/tokenizer.h"
+// #include "tokenizer/tokenizer.h"
+#include "storage/tokenizer/jieba_tokenizer.h" // 引用具体实现
+#include "storage/index/bplus_tree.h" // 引用 B+ 树
 
 /**
  * @brief fulltext 全文索引
@@ -20,29 +22,43 @@ See the Mulan PSL v2 for more details. */
 class FullTextIndex : public Index
 {
 public:
-  FullTextIndex(){};
-  virtual ~FullTextIndex() noexcept {};
+  FullTextIndex();
+  virtual ~FullTextIndex() noexcept;
 
-  RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
-  {
-    return RC::UNIMPLEMENTED;
-  };
-  RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
-  {
-    return RC::UNIMPLEMENTED;
-  };
+  // 匹配基类 Index 的签名
+  RC create(Table *table,
+            const char *file_name,
+            const IndexMeta &index_meta,
+            const std::vector<const FieldMeta *> &field_metas) override;
+  
+  // 匹配基类 Index 的签名
+  RC open(Table *table, 
+          const char *file_name,
+          const IndexMeta &index_meta,
+          const std::vector<const FieldMeta *> &field_metas) override;
 
-  vector<RID> ann_search(const std::string &base_text, size_t limit) { return vector<RID>(); }
+  // vector<RID> ann_search(const std::string &base_text, size_t limit) { return vector<RID>(); }
 
-  RC close() { return RC::UNIMPLEMENTED; }
+  RC close();
 
-  RC insert_entry(const char *record, const RID *rid) override { return RC::UNIMPLEMENTED; };
-  RC delete_entry(const char *record, const RID *rid) override { return RC::UNIMPLEMENTED; };
+  RC insert_entry(const char *record, const RID *rid, int &docLength) override;
+  RC delete_entry(const char *record, const RID *rid, int &docLength) override;
+  RC get_entry(const char *key, int key_len, std::list<RID> &rids) override;
+  RC check_unique_conflict(const Record &new_record, const Record &old_record) override;
+  IndexScanner *create_scanner(const char *left_key, int left_len, bool left_inclusive, const char *right_key,
+      int right_len, bool right_inclusive) override;
 
-  RC sync() override { return RC::UNIMPLEMENTED; };
+  RC sync() override;
+
+  // --- 暴露 B+ 树以供 Scan 算子使用 ---
+  BplusTreeHandler& doc_to_len_tree() { return doc_to_len_tree_; }
+  BplusTreeHandler& token_to_docs_tree() { return token_to_docs_tree_; }
 
 private:
   bool                       inited_ = false;
   Table                     *table_  = nullptr;
-  std::shared_ptr<Tokenizer> tokenizer_;
+  // std::shared_ptr<Tokenizer> tokenizer_;
+  JiebaTokenizer             tokenizer_;
+  BplusTreeHandler           token_to_docs_tree_; // 倒排索引 (Token -> list<RID>)
+  BplusTreeHandler           doc_to_len_tree_;    // 文档元数据 (RID -> DocLength)
 };

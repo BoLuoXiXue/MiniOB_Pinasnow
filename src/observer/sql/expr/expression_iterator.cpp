@@ -15,6 +15,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression_iterator.h"
 #include "sql/expr/expression.h"
 #include "common/log/log.h"
+#include "sql/expr/expr_tokenize.h"
+#include "sql/expr/expr_match_against.h"
 
 using namespace std;
 
@@ -69,6 +71,24 @@ RC ExpressionIterator::iterate_child_expr(Expression &expr, function<RC(unique_p
     case ExprType::FUNCTION: {
       auto &function_expr = static_cast<FunctionExpr &>(expr);
       rc                  = callback(function_expr.child());
+    } break;
+
+    // --- 处理 TOKENIZE 表达式 ---
+    case ExprType::TOKENIZE: {
+      auto &tokenize_expr = static_cast<ExprTokenize &>(expr);
+      rc = callback(tokenize_expr.text_expr());
+      if (OB_SUCC(rc)) {
+        rc = callback(tokenize_expr.parser_expr());
+      }
+    } break;
+
+    // --- 处理 MATCH AGAINST 表达式 ---
+    case ExprType::MATCH_AGAINST: {
+      auto &match_expr = static_cast<ExprMatchAgainst &>(expr);
+      rc = callback(match_expr.column_expr());
+      if (OB_SUCC(rc)) {
+        rc = callback(match_expr.query_expr());
+      }
     } break;
 
     case ExprType::NONE:

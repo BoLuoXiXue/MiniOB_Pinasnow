@@ -23,8 +23,14 @@ const static Json::StaticString FIELD_NAME("name");
 const static Json::StaticString FIELD_FIELD_NAME("field_name");
 const static Json::StaticString FIELD_FIELDS_ARRAY("fields");
 const static Json::StaticString FIELD_IS_UNIQUE("is_unique");
+const static Json::StaticString FIELD_INDEX_TYPE("index_type");
+const static Json::StaticString FIELD_PARSER_NAME("parser_name");
+const static Json::StaticString FIELD_TOTAL_DOC_COUNT("total_doc_count");
+const static Json::StaticString FIELD_TOTAL_TOKEN_COUNT("total_token_count");
 
-RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique)
+// RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique)
+RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique,
+                   IndexType index_type, const char *parser_name)
 {
   if (common::is_blank(name)) {
     LOG_ERROR("Failed to init index, name is empty.");
@@ -38,6 +44,8 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta *> &field
 
   name_ = name;
   is_unique_ = is_unique;
+  index_type_ = index_type;
+  parser_name_ = (parser_name == nullptr) ? "" : parser_name;
   fields_.clear();
   fields_.reserve(fields.size());
   for (const FieldMeta *field : fields) {
@@ -60,6 +68,12 @@ void IndexMeta::to_json(Json::Value &json_value) const
 {
   json_value[FIELD_NAME]       = name_;
   json_value[FIELD_IS_UNIQUE]  = is_unique_;
+  json_value[FIELD_INDEX_TYPE] = static_cast<int>(index_type_);
+  json_value[FIELD_PARSER_NAME] = parser_name_;
+
+  // --- 序列化 BM25 统计 ---
+  json_value[FIELD_TOTAL_DOC_COUNT] = static_cast<Json::UInt64>(total_doc_count_);
+  json_value[FIELD_TOTAL_TOKEN_COUNT] = static_cast<Json::UInt64>(total_token_count_);
   if (!fields_.empty()) {
     json_value[FIELD_FIELD_NAME] = fields_.front();
     Json::Value field_array(Json::arrayValue);
@@ -76,6 +90,10 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
   const Json::Value &field_value = json_value[FIELD_FIELD_NAME];
   const Json::Value &fields_array = json_value[FIELD_FIELDS_ARRAY];
   const Json::Value &is_unique_value = json_value[FIELD_IS_UNIQUE];
+  const Json::Value &index_type_value = json_value[FIELD_INDEX_TYPE];
+  const Json::Value &parser_name_value = json_value[FIELD_PARSER_NAME];
+  const Json::Value &total_doc_count_value = json_value[FIELD_TOTAL_DOC_COUNT];
+  const Json::Value &total_token_count_value = json_value[FIELD_TOTAL_TOKEN_COUNT];
   
   if (!name_value.isString()) {
     LOG_ERROR("Index name is not a string. json value=%s", name_value.toStyledString().c_str());
@@ -85,6 +103,26 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
   bool is_unique = false;
   if (is_unique_value.isBool()) {
     is_unique = is_unique_value.asBool();
+  }
+
+  IndexType index_type = IndexType::BTREE; // 默认 B+ 树
+  if (index_type_value.isInt()) {
+    index_type = static_cast<IndexType>(index_type_value.asInt());
+  }
+
+  string parser_name = "";
+  if (parser_name_value.isString()) {
+    parser_name = parser_name_value.asString();
+  }
+
+  // --- 新增：反序列化 BM25 统计 ---
+  uint64_t total_doc_count = 0;
+  if (total_doc_count_value.isUInt64()) {
+    total_doc_count = total_doc_count_value.asUInt64();
+  }
+  uint64_t total_token_count = 0;
+  if (total_token_count_value.isUInt64()) {
+    total_token_count = total_token_count_value.asUInt64();
   }
 
   std::vector<const FieldMeta *> field_metas;
@@ -119,10 +157,35 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
     field_metas.push_back(field);
   }
 
-  return index.init(name_value.asCString(), field_metas, is_unique);
+  RC rc = index.init(name_value.asCString(), field_metas, is_unique, index_type, parser_name.c_str());
+  if (rc == RC::SUCCESS) {
+      index.set_doc_stats(total_doc_count, total_token_count);
+  }
+  return rc;
 }
 
 const char *IndexMeta::name() const { return name_.c_str(); }
+
+// --- BM25 统计方法实现 ---
+double IndexMeta::get_avg_doc_length() const
+{
+  if (total_doc_count_ == 0) {
+    return 0.0;
+  }
+  return static_cast<double>(total_token_count_) / static_cast<double>(total_doc_count_);
+}
+
+void IndexMeta::set_doc_stats(uint64_t total_docs, uint64_t total_tokens)
+{
+    total_doc_count_ = total_docs;
+    total_token_count_ = total_tokens;
+}
+
+void IndexMeta::update_doc_stats(int doc_delta, int64_t token_delta)
+{
+    total_doc_count_ += doc_delta;
+    total_token_count_ += token_delta;
+}
 
 const char *IndexMeta::field() const
 {

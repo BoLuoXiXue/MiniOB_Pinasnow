@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/value.h"
 #include "storage/record/record.h"
 #include "common/lang/bitmap.h"
+#include "sql/expr/expr_match_against.h"
 
 class Table;
 
@@ -528,4 +529,75 @@ public:
 private:
   Tuple *left_  = nullptr;
   Tuple *right_ = nullptr;
+};
+
+/**
+ * @brief 全文索引扫描返回的元组
+ * @ingroup Tuple
+ * @details
+ * 包装一个 RowTuple (用于原始记录数据)
+ * 并附加一个 Value (用于 BM25 分数)
+ */
+class FullTextScanTuple : public Tuple
+{
+public:
+    FullTextScanTuple() : score_val_(0.0f) {}
+    ~FullTextScanTuple() = default;
+
+    void set_schema(const Table *table, const vector<FieldMeta> *fields)
+    {
+        row_tuple_.set_schema(table, fields);
+    }
+
+    void set_record_and_score(Record *record, const Value& score)
+    {
+        row_tuple_.set_record(record);
+        score_val_ = score;
+    }
+
+    int cell_num() const override {
+        // 原始列 + 1 (score)
+        return row_tuple_.cell_num() + 1;
+    }
+
+    RC cell_at(int index, Value &cell) const override
+    {
+        if (index < 0) return RC::INVALID_ARGUMENT;
+        if (index < row_tuple_.cell_num()) {
+            return row_tuple_.cell_at(index, cell); //
+        }
+        if (index == row_tuple_.cell_num()) {
+            cell = score_val_;
+            return RC::SUCCESS;
+        }
+        return RC::INVALID_ARGUMENT;
+    }
+
+    RC spec_at(int index, TupleCellSpec &spec) const override
+    {
+        if (index < 0) return RC::INVALID_ARGUMENT;
+        if (index < row_tuple_.cell_num()) {
+            return row_tuple_.spec_at(index, spec); //
+        }
+        if (index == row_tuple_.cell_num()) {
+            spec = TupleCellSpec(FTS_SCORE_ALIAS_NAME); //
+            return RC::SUCCESS;
+        }
+        return RC::INVALID_ARGUMENT;
+    }
+
+    RC find_cell(const TupleCellSpec &spec, Value &cell) const override
+    {
+        // 优先查找 "score"
+        if (strcmp(spec.alias(), FTS_SCORE_ALIAS_NAME) == 0) {
+            cell = score_val_;
+            return RC::SUCCESS;
+        }
+        // 否则，在原始记录中查找
+        return row_tuple_.find_cell(spec, cell); //
+    }
+
+private:
+    RowTuple row_tuple_; // 包装 RowTuple 以重用其逻辑
+    Value    score_val_; // 存储 BM25 分数
 };

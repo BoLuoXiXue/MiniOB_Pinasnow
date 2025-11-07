@@ -258,7 +258,8 @@ struct AlterTableSqlNode
     RENAME_TABLE,
     ADD_COLUMN,
     DROP_COLUMN,
-    CHANGE_COLUMN
+    CHANGE_COLUMN,
+    ADD_INDEX // 新增 Alter 类型
   };
 
   AlterType type;
@@ -267,6 +268,13 @@ struct AlterTableSqlNode
   string column_name;       // for DROP COLUMN, CHANGE COLUMN (old name)
   string new_column_name;   // for CHANGE COLUMN (new name)
   unique_ptr<AttrInfoSqlNode> attr_info; // for ADD COLUMN, CHANGE COLUMN
+
+  // --- ADD INDEX 字段 ---
+  string index_name;      // for ADD INDEX
+  bool is_unique = false; // for ADD INDEX
+  vector<string> index_columns; // for ADD INDEX
+  bool is_fulltext = false; // for ADD INDEX
+  string parser_name;   // for ADD FULLTEXT INDEX
 };
 
 /**
@@ -290,6 +298,10 @@ struct CreateIndexSqlNode
   string        relation_name;    ///< Relation name
   vector<string> attribute_names; ///< Attribute names (one or many)
   bool          is_unique = false; ///< Whether this is a unique index
+
+  // --- FULLTEXT 字段 ---
+  bool   is_fulltext = false;
+  string parser_name;
 };
 
 /**

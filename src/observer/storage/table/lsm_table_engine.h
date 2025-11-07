@@ -43,7 +43,11 @@ public:
   RC update_record_inplace(const Record &record) override { return RC::UNIMPLEMENTED; }
   RC get_record(const RID &rid, Record &record) override { return RC::UNIMPLEMENTED; }
 
-  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool unique) override
+  RC create_index(Trx *trx,
+             const std::vector<const FieldMeta *> &field_metas,
+             const char *index_name,
+             bool unique,
+             IndexMeta::IndexType index_type, const char *parser_name) override
   {
     return RC::UNIMPLEMENTED;
   }

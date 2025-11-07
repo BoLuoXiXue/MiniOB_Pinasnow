@@ -42,6 +42,7 @@ public:
   
   RC add_index(const IndexMeta &index);
   RC delete_index(const char *index_name);//TODO: 删除索引元数据。
+  RC update_index_stats(const char *index_name, int doc_delta, int64_t token_delta);
   RC add_column(const AttrInfoSqlNode &attr_info);
   RC drop_column(const string &column_name);
   RC change_column(const string &old_name, const string &new_name, const AttrInfoSqlNode &attr_info);

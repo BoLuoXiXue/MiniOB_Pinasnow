@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include "sql/expr/expression.h"
+#include "sql/expr/expr_tokenize.h"
 
 class BinderContext
 {
@@ -78,10 +79,14 @@ private:
       unique_ptr<Expression> &arithmetic_expr, vector<unique_ptr<Expression>> &bound_expressions);
   RC bind_aggregate_expression(
       unique_ptr<Expression> &aggregate_expr, vector<unique_ptr<Expression>> &bound_expressions);
-  RC bind_function_expression
-      (unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
-  // 新增：绑定子查询表达式
-  RC bind_subquery_expression(unique_ptr<Expression> &subquery_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_function_expression(
+      unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_match_against_expression(
+      unique_ptr<Expression> &match_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_tokenize_expression(
+      unique_ptr<Expression> &tokenize_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_subquery_expression(
+      unique_ptr<Expression> &subquery_expr, vector<unique_ptr<Expression>> &bound_expressions);
 
 private:
   BinderContext &context_;

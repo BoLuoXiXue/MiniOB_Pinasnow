@@ -138,6 +138,20 @@ RC TableMeta::delete_index(const char *index_name){
   return RC::NOTFOUND;
 }
 
+RC TableMeta::update_index_stats(const char *index_name, int doc_delta, int64_t token_delta)
+{
+  if (common::is_blank(index_name)) {
+    return RC::INVALID_ARGUMENT;
+  }
+  for (IndexMeta &index : indexes_) {
+    if (0 == strcmp(index.name(), index_name)) {
+      index.update_doc_stats(doc_delta, token_delta);
+      return RC::SUCCESS;
+    }
+  }
+  return RC::NOTFOUND;
+}
+
 void TableMeta::set_name(const string &new_name)
 {
   name_ = new_name;

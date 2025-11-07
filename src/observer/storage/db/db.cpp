@@ -637,6 +637,35 @@ RC Db::alter_table(const AlterTableStmt &stmt)
             rc = new_meta.change_column(stmt.get_column_name(), stmt.get_new_column_name(), *stmt.get_attr_info());
             column_name_map[stmt.get_column_name()] = stmt.get_new_column_name();
             break;
+        case AlterTableStmt::ADD_INDEX: {
+            // --- 处理 ADD INDEX / ADD FULLTEXT INDEX ---
+            const auto& col_names = stmt.get_index_columns();
+            std::vector<const FieldMeta *> field_metas;
+            field_metas.reserve(col_names.size());
+
+            for (const string& col_name : col_names) {
+                const FieldMeta* field = old_table->table_meta().field(col_name.c_str());
+                if (field == nullptr) {
+                    LOG_WARN("Column not found for index", "table", table_name.c_str(), "column", col_name.c_str());
+                    return RC::SCHEMA_FIELD_MISSING;
+                }
+                field_metas.push_back(field);
+            }
+
+            // 调用 table->create_index，它会转发到 heap_table_engine 
+            rc = old_table->create_index(
+                            nullptr, // TODO: 事务支持
+                            field_metas,
+                            stmt.get_index_name().c_str(),
+                            stmt.is_unique(),
+                            stmt.get_index_type(),
+                            stmt.get_parser_name().c_str()
+            );
+            
+            // create_index 内部已经处理了元数据持久化
+            // 所以这里我们不需要执行下面的影子表逻辑。
+            return rc; // 直接返回
+        }
         default:
             return RC::INVALID_ARGUMENT;
     }
@@ -708,7 +737,7 @@ RC Db::alter_table(const AlterTableStmt &stmt)
     for (int i = 0; i < persistent_meta.index_num(); ++i) {
         const IndexMeta* index_meta = persistent_meta.index(i);
 
-        // 兼容 create_index 的签名 [cite: 181-188]
+        // 兼容 create_index 的签名
         std::vector<const FieldMeta *> field_metas_for_index;
         
         // (逻辑来自 bplus_tree_index.cpp:open())
@@ -736,7 +765,12 @@ RC Db::alter_table(const AlterTableStmt &stmt)
         }
         if (rc != RC::SUCCESS) break;
 
-        rc = shadow_table->create_index(nullptr, field_metas_for_index, index_meta->name(), index_meta->is_unique()); 
+        rc = shadow_table->create_index(nullptr, 
+                                        field_metas_for_index, 
+                                        index_meta->name(), 
+                                        index_meta->is_unique(), 
+                                        stmt.get_index_type(),
+                                        stmt.get_parser_name().c_str()); 
         
         if (rc != RC::SUCCESS) {
             LOG_ERROR("Failed to rebuild index on shadow table.", "index", index_meta->name());

@@ -32,5 +32,11 @@ RC CreateIndexExecutor::execute(SQLStageEvent *sql_event)
 
   Trx   *trx   = session->current_trx();
   Table *table = create_index_stmt->table();
-  return table->create_index(trx, create_index_stmt->field_metas(), create_index_stmt->index_name().c_str(), create_index_stmt->is_unique());
+  // --- 修改：调用 6 参数版本 ---
+  return table->create_index(trx, 
+                             create_index_stmt->field_metas(), 
+                             create_index_stmt->index_name().c_str(), 
+                             create_index_stmt->is_unique(),
+                             create_index_stmt->index_type(),
+                             create_index_stmt->parser_name().c_str());
 }

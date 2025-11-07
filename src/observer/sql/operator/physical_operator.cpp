@@ -37,6 +37,7 @@ string physical_operator_type_name(PhysicalOperatorType type)
     case PhysicalOperatorType::GROUP_BY_VEC: return "GROUP_BY_VEC";
     case PhysicalOperatorType::AGGREGATE_VEC: return "AGGREGATE_VEC";
     case PhysicalOperatorType::ORDER_BY: return "ORDER_BY";
+    case PhysicalOperatorType::FULLTEXT_SCAN: return "FULLTEXT_SCAN";
     case PhysicalOperatorType::EXPR_VEC: return "EXPR_VEC";
     default: return "UNKNOWN";
   }

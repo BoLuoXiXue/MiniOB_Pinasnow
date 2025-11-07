@@ -38,6 +38,11 @@ RC AlterTableExecutor::execute(SQLStageEvent *sql_event)
       rc = db->alter_table(*alter_table_stmt);
       break;
     }
+    case AlterTableStmt::ADD_INDEX: {
+      LOG_INFO("Executing ALTER TABLE ADD INDEX...");
+      rc = db->alter_table(*alter_table_stmt);
+      break;
+    }
   }
 
   return rc;

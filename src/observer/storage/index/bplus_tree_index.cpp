@@ -147,8 +147,10 @@ RC BplusTreeIndex::close()
   return RC::SUCCESS;
 }
 
-RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
+RC BplusTreeIndex::insert_entry(const char *record, const RID *rid, int &docLength)
 {
+  docLength = 0; // B+ 树索引没有 docLength 概念
+
   std::vector<char> key_buffer(attr_length_);
   build_key_buffer(record, key_buffer);
 
@@ -177,8 +179,10 @@ RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
   return index_handler_.insert_entry(key_buffer.data(), rid);
 }
 
-RC BplusTreeIndex::delete_entry(const char *record, const RID *rid)
+RC BplusTreeIndex::delete_entry(const char *record, const RID *rid, int &docLength)
 {
+  docLength = 0; // B+ 树索引没有 docLength 概念
+
   std::vector<char> key_buffer(attr_length_);
   build_key_buffer(record, key_buffer);
   return index_handler_.delete_entry(key_buffer.data(), rid);

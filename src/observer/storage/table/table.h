@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/span.h"
 #include "common/lang/functional.h"
 #include "sql/stmt/update_stmt.h"
+#include "storage/index/index_meta.h" // 包含 IndexType
 #include <vector>
 
 struct RID;
@@ -113,7 +114,11 @@ public:
   RC get_record(const RID &rid, Record &record);
 
   // TODO refactor
-  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
+  // RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
+
+RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, 
+                const char *index_name, bool is_unique,
+                IndexMeta::IndexType index_type, const char *parser_name);
 
   RC drop_index(Trx *trx,const char *index_name);//已经匹配对应表，所以只需要考虑索引名
 

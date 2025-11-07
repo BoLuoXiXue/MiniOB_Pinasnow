@@ -362,9 +362,16 @@ RC Table::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode m
   return engine_->get_chunk_scanner(scanner, trx, mode);
 }
 
-RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
+// RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
+// {
+//   return engine_->create_index(trx, field_metas, index_name, is_unique);
+// }
+
+RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, 
+                       const char *index_name, bool is_unique,
+                       IndexMeta::IndexType index_type = IndexMeta::IndexType::BTREE, const char *parser_name = "")
 {
-  return engine_->create_index(trx, field_metas, index_name, is_unique);
+  return engine_->create_index(trx, field_metas, index_name, is_unique, index_type, parser_name);
 }
 
 RC Table::drop_index(Trx *trx, const char *index_name)
