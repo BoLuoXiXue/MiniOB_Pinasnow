@@ -20,9 +20,8 @@
 # --server-port=8888 --not-use-unix-socket
 
 python3 miniob_test.py \
-  --compile-rebuild \
   --compile-make-args="-j6" \
-  --test-cases=view \
+  --test-cases=self-subquery \
   -d \
   --report-only
 

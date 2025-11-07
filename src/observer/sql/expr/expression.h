@@ -760,6 +760,12 @@ public:
    */
   RC check_exists(const Tuple &outer_tuple, bool &exists) const;
 
+  /**
+   * @brief 清空缓存的子查询结果
+   * @details 用于在外部查询结束时清空非关联子查询的缓存
+   */
+  void clear_cache();
+
 private:
   /**
    * @brief 执行子查询物理算子
@@ -767,12 +773,38 @@ private:
    */
   RC execute_subquery(const Tuple *outer_tuple) const;
 
+  /**
+   * @brief 判断子查询是否是关联子查询
+   * @details 遍历子查询的所有表达式，检查是否引用了不在子查询 FROM 子句中的表
+   * @param subquery_tables 子查询 FROM 子句中的表集合
+   * @return true 表示是关联子查询，false 表示是非关联子查询
+   */
+  bool is_correlated_subquery(const unordered_set<Table *> &subquery_tables) const;
+
+  /**
+   * @brief 递归检查表达式是否引用了不在子查询 FROM 子句中的表
+   * @param expr 要检查的表达式
+   * @param subquery_tables 子查询 FROM 子句中的表集合
+   * @return true 表示引用了外层表，false 表示没有引用
+   */
+  bool check_expression_references_outer_tables(const Expression *expr, const unordered_set<Table *> &subquery_tables) const;
+
 private:
   unique_ptr<SelectStmt>       select_stmt_;        ///< 绑定后的 SELECT 语句
   unique_ptr<LogicalOperator>  logical_operator_;   ///< 子查询的逻辑算子
   unique_ptr<PhysicalOperator> physical_operator_;  ///< 子查询的物理算子
 
-  // 不用区分是否是关联子查询
-  // bool         is_correlated_ = false;    ///< 是否为关联子查询
-  // const Tuple *outer_tuple_   = nullptr;  ///< 外层查询的当前 Tuple（用于关联子查询）
+  bool         is_correlated_ = false;    ///< 是否为关联子查询
+  
+  // 缓存用于 get_value (标量子查询)
+  mutable bool has_cached_value_ = false; ///< 是否已缓存 get_value 的结果
+  mutable Value cached_value_;            ///< 缓存的值
+  
+  // 缓存用于 get_tuple (IN/NOT IN 子查询)
+  mutable bool has_cached_tuple_ = false; ///< 是否已缓存 get_tuple 的结果
+  mutable unique_ptr<ValueListTuple> cached_tuple_; ///< 缓存的 tuple
+  
+  // 缓存用于 check_exists (EXISTS/NOT EXISTS 子查询)
+  mutable bool has_cached_exists_ = false; ///< 是否已缓存 check_exists 的结果
+  mutable bool cached_exists_result_ = false; ///< 缓存的 exists 结果
 };

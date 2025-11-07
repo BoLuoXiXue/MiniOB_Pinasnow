@@ -18,6 +18,7 @@ See the Mulan PSL v2 for more details. */
 #include <cmath>  // 为 functionexpr 增加此头文件
 // 为子查询新增头文件
 #include "sql/stmt/select_stmt.h"
+#include "sql/stmt/filter_stmt.h"
 #include "sql/operator/logical_operator.h"
 #include "sql/operator/physical_operator.h"
 #include "sql/operator/project_physical_operator.h"
@@ -1257,7 +1258,20 @@ unique_ptr<Expression> UnboundSubQueryExpr::copy() const
 
 SubQueryExpr::SubQueryExpr(SelectStmt *select_stmt)
     : select_stmt_(select_stmt), logical_operator_(nullptr), physical_operator_(nullptr)
-{}
+{
+  // 在设置 select_stmt 时判断是否是关联子查询
+  if (select_stmt_) {
+    // 收集子查询的 FROM 子句中的所有表，作为"内部表"
+    unordered_set<Table *> subquery_tables;
+    for (Table *table : select_stmt_->tables()) {
+      subquery_tables.insert(table);
+    }
+
+    // 调用 is_correlated_subquery，传入子查询的表集合
+    // 如果子查询引用了不在其 FROM 子句中的表，就是关联子查询
+    is_correlated_ = is_correlated_subquery(subquery_tables);
+  }
+}
 
 SubQueryExpr::~SubQueryExpr() = default;
 
@@ -1342,6 +1356,12 @@ RC SubQueryExpr::execute_subquery(const Tuple *outer_tuple) const
 
 RC SubQueryExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  // 如果是非关联子查询且已有缓存结果，直接返回缓存
+  if (!is_correlated_ && has_cached_value_) {
+    value = cached_value_;
+    return RC::SUCCESS;
+  }
+
   // 执行子查询
   RC rc = execute_subquery(&tuple);
   if (rc != RC::SUCCESS) {
@@ -1353,6 +1373,13 @@ RC SubQueryExpr::get_value(const Tuple &tuple, Value &value) const
   if (rc == RC::RECORD_EOF) {
     // 子查询没有返回结果，返回 NULL
     value.set_null();
+    
+    // 如果是非关联子查询，缓存结果
+    if (!is_correlated_) {
+      cached_value_ = value;
+      has_cached_value_ = true;
+    }
+    
     physical_operator_->close();
     return RC::SUCCESS;
   }
@@ -1399,7 +1426,18 @@ RC SubQueryExpr::get_value(const Tuple &tuple, Value &value) const
   }
 
   // 关闭物理算子
-  physical_operator_->close();
+  rc = physical_operator_->close();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to close subquery physical operator in get_value. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 如果是非关联子查询，缓存结果
+  if (!is_correlated_) {
+    cached_value_ = value;
+    has_cached_value_ = true;
+  }
+
   return RC::SUCCESS;
 }
 
@@ -1407,6 +1445,10 @@ RC SubQueryExpr::try_get_value(Value &value) const
 {
   // 尝试获取子查询的值，不依赖外部 Tuple
   // 这种情况下子查询不能是关联子查询（correlated subquery）
+  if (is_correlated_) {
+    LOG_WARN("cannot try_get_value on correlated subquery");
+    return RC::INVALID_ARGUMENT;
+  }
 
   if (nullptr == physical_operator_) {
     LOG_WARN("subquery has no physical operator");
@@ -1471,12 +1513,29 @@ RC SubQueryExpr::try_get_value(Value &value) const
   }
 
   // 关闭物理算子
-  physical_operator_->close();
+  rc = physical_operator_->close();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to close subquery physical operator in try_get_value. rc=%s", strrc(rc));
+    return rc;
+  }
   return RC::SUCCESS;
 }
 
 RC SubQueryExpr::get_tuple(const Tuple &outer_tuple, unique_ptr<ValueListTuple> &result_tuple) const
 {
+  // 如果是非关联子查询且已有缓存结果，直接返回缓存的副本
+  if (!is_correlated_ && has_cached_tuple_) {
+    // 创建缓存 tuple 的副本
+    result_tuple = make_unique<ValueListTuple>();
+
+    // 通过 make 方法从缓存的 tuple 复制数据
+    RC rc = ValueListTuple::make(*cached_tuple_, *result_tuple);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to copy cached tuple. rc=%s", strrc(rc));
+      return rc;
+    }
+  }
+
   // 执行子查询
   RC rc = execute_subquery(&outer_tuple);
   if (rc != RC::SUCCESS) {
@@ -1500,27 +1559,24 @@ RC SubQueryExpr::get_tuple(const Tuple &outer_tuple, unique_ptr<ValueListTuple> 
       return RC::INTERNAL;
     }
 
-    // 第一次迭代时获取列数
-    if (column_count == 0) {
-      column_count = current->cell_num();
+    column_count = current->cell_num();
 
-      // IN/NOT IN 子查询只能返回一列
-      if (column_count != 1) {
-        LOG_WARN("IN subquery must return exactly one column, but got %d", column_count);
+    // IN/NOT IN 子查询只能返回一列
+    if (column_count != 1) {
+      LOG_WARN("IN subquery must return exactly one column, but got %d", column_count);
+      physical_operator_->close();
+      return RC::SUBQUERY_ILLEGAL;
+    }
+
+    // 获取列规格，即使一列的规格都是相同的，但还是每次都获取，保证spec 和 cell 一一对应
+    for (int i = 0; i < column_count; ++i) {
+      TupleCellSpec spec;
+      rc = current->spec_at(i, spec);
+      if (rc != RC::SUCCESS) {
         physical_operator_->close();
-        return RC::SUBQUERY_ILLEGAL;
+        return rc;
       }
-
-      // 获取列规格
-      for (int i = 0; i < column_count; ++i) {
-        TupleCellSpec spec;
-        rc = current->spec_at(i, spec);
-        if (rc != RC::SUCCESS) {
-          physical_operator_->close();
-          return rc;
-        }
-        specs.push_back(spec);
-      }
+      specs.push_back(spec);
     }
 
     // 获取当前行的所有单元格值
@@ -1543,17 +1599,36 @@ RC SubQueryExpr::get_tuple(const Tuple &outer_tuple, unique_ptr<ValueListTuple> 
     return rc;
   }
 
+  // 关闭物理算子
+  rc = physical_operator_->close();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to close subquery physical operator in get_tuple. rc=%s", strrc(rc));
+    return rc;
+  }
+
   // 设置结果 tuple
   result_tuple->set_names(specs);
   result_tuple->set_cells(cells);
 
-  // 关闭物理算子
-  physical_operator_->close();
+  // 如果是非关联子查询，缓存结果
+  if (!is_correlated_) {
+    cached_tuple_ = make_unique<ValueListTuple>();
+    cached_tuple_->set_names(specs);
+    cached_tuple_->set_cells(cells);
+    has_cached_tuple_ = true;
+  }
+
   return RC::SUCCESS;
 }
 
 RC SubQueryExpr::check_exists(const Tuple &outer_tuple, bool &exists) const
 {
+  // 如果是非关联子查询且已有缓存结果，直接返回缓存
+  if (!is_correlated_ && has_cached_exists_) {
+    exists = cached_exists_result_;
+    return RC::SUCCESS;
+  }
+
   // 执行子查询
   RC rc = execute_subquery(&outer_tuple);
   if (rc != RC::SUCCESS) {
@@ -1577,11 +1652,191 @@ RC SubQueryExpr::check_exists(const Tuple &outer_tuple, bool &exists) const
   }
 
   // 关闭物理算子
-  physical_operator_->close();
+  rc = physical_operator_->close();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to close subquery physical operator in check_exists. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 如果是非关联子查询，缓存结果
+  if (!is_correlated_) {
+    cached_exists_result_ = exists;
+    has_cached_exists_ = true;
+  }
+
   return RC::SUCCESS;
 }
 
-void SubQueryExpr::set_select_stmt(unique_ptr<SelectStmt> stmt) { select_stmt_ = std::move(stmt); }
+void SubQueryExpr::set_select_stmt(unique_ptr<SelectStmt> stmt) 
+{ 
+  select_stmt_ = std::move(stmt); 
+}
+
+bool SubQueryExpr::is_correlated_subquery(const unordered_set<Table *> &subquery_tables) const
+{
+  if (!select_stmt_) {
+    return false;
+  }
+
+  // 遍历子查询的所有表达式，检查是否引用了不在子查询 FROM 子句中的表
+  // 检查 SELECT 子句
+  for (const auto &expr : select_stmt_->query_expressions()) {
+    if (check_expression_references_outer_tables(expr.get(), subquery_tables)) {
+      return true;
+    }
+  }
+
+  // 检查 WHERE 子句
+  if (select_stmt_->filter_stmt()) {
+    for (FilterUnit *unit : select_stmt_->filter_stmt()->filter_units()) {
+      if (unit->left() && check_expression_references_outer_tables(unit->left().get(), subquery_tables)) {
+        return true;
+      }
+      if (unit->right() && check_expression_references_outer_tables(unit->right().get(), subquery_tables)) {
+        return true;
+      }
+    }
+  }
+
+  // 检查 GROUP BY 子句
+  for (const auto &expr : select_stmt_->group_by()) {
+    if (check_expression_references_outer_tables(expr.get(), subquery_tables)) {
+      return true;
+    }
+  }
+
+  // 检查 HAVING 子句
+  if (select_stmt_->having_filter_stmt()) {
+    for (FilterUnit *unit : select_stmt_->having_filter_stmt()->filter_units()) {
+      if (unit->left() && check_expression_references_outer_tables(unit->left().get(), subquery_tables)) {
+        return true;
+      }
+      if (unit->right() && check_expression_references_outer_tables(unit->right().get(), subquery_tables)) {
+        return true;
+      }
+    }
+  }
+
+  // 检查 ORDER BY 子句
+  for (const auto &order_by_node : select_stmt_->order_by()) {
+    if (order_by_node.expr && check_expression_references_outer_tables(order_by_node.expr.get(), subquery_tables)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool SubQueryExpr::check_expression_references_outer_tables(const Expression *expr, const unordered_set<Table *> &subquery_tables) const
+{
+  if (!expr) {
+    return false;
+  }
+
+  switch (expr->type()) {
+    case ExprType::FIELD: {
+      const FieldExpr *field_expr = static_cast<const FieldExpr *>(expr);
+      const Table *field_table = field_expr->field().table();
+      // 如果字段引用的表不在子查询的 FROM 子句中，说明引用了外层表
+      if (field_table && subquery_tables.find(const_cast<Table *>(field_table)) == subquery_tables.end()) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::COMPARISON: {
+      const ComparisonExpr *comp_expr = static_cast<const ComparisonExpr *>(expr);
+      // 移除 const 限定符以访问 left() 和 right()
+      ComparisonExpr *non_const_comp = const_cast<ComparisonExpr *>(comp_expr);
+      if (non_const_comp->left() && check_expression_references_outer_tables(non_const_comp->left().get(), subquery_tables)) {
+        return true;
+      }
+      if (non_const_comp->right() && check_expression_references_outer_tables(non_const_comp->right().get(), subquery_tables)) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::CONJUNCTION: {
+      const ConjunctionExpr *conj_expr = static_cast<const ConjunctionExpr *>(expr);
+      // 移除 const 限定符以访问 children()
+      ConjunctionExpr *non_const_conj = const_cast<ConjunctionExpr *>(conj_expr);
+      for (const auto &child : non_const_conj->children()) {
+        if (check_expression_references_outer_tables(child.get(), subquery_tables)) {
+          return true;
+        }
+      }
+      break;
+    }
+
+    case ExprType::ARITHMETIC: {
+      const ArithmeticExpr *arith_expr = static_cast<const ArithmeticExpr *>(expr);
+      // 移除 const 限定符以访问 left() 和 right()
+      ArithmeticExpr *non_const_arith = const_cast<ArithmeticExpr *>(arith_expr);
+      if (non_const_arith->left() && check_expression_references_outer_tables(non_const_arith->left().get(), subquery_tables)) {
+        return true;
+      }
+      if (non_const_arith->right() && check_expression_references_outer_tables(non_const_arith->right().get(), subquery_tables)) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::AGGREGATION: {
+      const AggregateExpr *agg_expr = static_cast<const AggregateExpr *>(expr);
+      if (agg_expr->child() && check_expression_references_outer_tables(agg_expr->child().get(), subquery_tables)) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::CAST: {
+      const CastExpr *cast_expr = static_cast<const CastExpr *>(expr);
+      // 移除 const 限定符以访问 child()
+      CastExpr *non_const_cast = const_cast<CastExpr *>(cast_expr);
+      if (non_const_cast->child() && check_expression_references_outer_tables(non_const_cast->child().get(), subquery_tables)) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::FUNCTION: {
+      const FunctionExpr *func_expr = static_cast<const FunctionExpr *>(expr);
+      if (func_expr->child() && check_expression_references_outer_tables(func_expr->child().get(), subquery_tables)) {
+        return true;
+      }
+      break;
+    }
+
+    case ExprType::SUBQUERY: {
+      // 嵌套子查询：检查嵌套的子查询是否是关联子查询
+      const SubQueryExpr *subquery_expr = static_cast<const SubQueryExpr *>(expr);
+      // 如果嵌套的子查询是关联子查询，说明它引用了外层的表，那么当前子查询也应该被视为关联子查询。
+      // 事实上，这不一定正确，若果嵌套子查询引用的外层表正好在当前子查询的 FROM 子句中，则不应将本子查询视为关联子查询。但为了简化逻辑，我们这里直接返回 true，将一个非关联子查询误判为关联子查询是安全的。
+      if (subquery_expr->is_correlated_) {
+        return true;
+      }
+      break;
+    }
+
+    default:
+      break;
+  }
+
+  return false;
+}
+
+void SubQueryExpr::clear_cache()
+{
+  has_cached_value_ = false;
+  cached_value_.set_null();
+  
+  has_cached_tuple_ = false;
+  cached_tuple_.reset();
+  
+  has_cached_exists_ = false;
+  cached_exists_result_ = false;
+}
 
 void SubQueryExpr::set_logical_operator(unique_ptr<LogicalOperator> oper) { logical_operator_ = std::move(oper); }
 
