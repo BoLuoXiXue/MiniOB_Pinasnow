@@ -161,6 +161,12 @@ public:
   void set_null();
   void set_empty_string(int len);
   void set_string_from_other(const Value &other);
+  
+  // Vector operations
+  void set_vector(const vector<float> &vec);
+  void set_vector(const char *data, int dimension);
+  vector<float> get_vector() const;
+  int get_vector_dimension() const;
 
 private:
   AttrType attr_type_ = AttrType::UNDEFINED;

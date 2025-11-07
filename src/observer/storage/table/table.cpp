@@ -14,6 +14,7 @@ See the Mulan PSL v2 for more details. */
 
 #include <limits.h>
 #include <string.h>
+#include <algorithm>
 
 #include "common/defs.h"
 #include "common/lang/string.h"
@@ -252,6 +253,16 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
   const int normal_field_start_index = table_meta_.sys_field_num();
   // 复制所有字段的值
   int   record_size = table_meta_.record_size();
+  // Legacy table metadata might miss null-bitmap padding; cap allocation by real field footprint.
+  int   required_size = 0;
+  const int total_field_num = table_meta_.field_num();
+  for (int idx = 0; idx < total_field_num; idx++) {
+    const FieldMeta *meta = table_meta_.field(idx);
+    if (meta != nullptr) {
+      required_size = std::max(required_size, meta->offset() + meta->len());
+    }
+  }
+  record_size = std::max(record_size, required_size);
   char *record_data = (char *)malloc(record_size);
   memset(record_data, 0, record_size);
 
@@ -346,6 +357,16 @@ RC Table::set_value_to_record(char *record_data, const Value &value, const Field
   if (field->type() == AttrType::CHARS) {
     if (copy_len > data_len) {
       copy_len = data_len + 1;
+    }
+  }
+  // 对于VECTOR类型，验证维度是否匹配
+  if (field->type() == AttrType::VECTORS) {
+    int expected_dimension = (field->len() - sizeof(int32_t)) / sizeof(float);
+    int actual_dimension = value.get_vector_dimension();
+    if (actual_dimension != expected_dimension) {
+      LOG_WARN("Vector dimension mismatch. table=%s field=%s expected=%d actual=%d",
+          table_meta_.name(), field->name(), expected_dimension, actual_dimension);
+      return RC::INVALID_ARGUMENT;
     }
   }
   memcpy(record_data + field->offset(), value.data(), copy_len);

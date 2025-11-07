@@ -17,6 +17,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/string.h"
 #include "common/lang/memory.h"
 #include "common/lang/unordered_set.h"
+#include <utility>
 #include "common/value.h"
 #include "storage/field/field.h"
 #include "sql/expr/aggregator.h"
@@ -550,17 +551,33 @@ public:
     LENGTH,
     ROUND,
     DATE_FORMAT,
+    STRING_TO_VECTOR,
+    VECTOR_TO_STRING,
+    DISTANCE,
+    COSINE_DISTANCE,
+    EUCLIDEAN_DISTANCE,
+    DOT_PRODUCT,
     UNSUPPORTED
   };
   
 public:
   FunctionExpr(Type type, Expression *child, Value addtional_param);
   FunctionExpr(Type type, unique_ptr<Expression> child, Value additional_param);
+  FunctionExpr(Type type, Expression *first_child, Expression *second_child, Value additional_param);
+  FunctionExpr(Type type, unique_ptr<Expression> first_child, unique_ptr<Expression> second_child, Value additional_param);
   virtual ~FunctionExpr() = default;
 
   unique_ptr<Expression> copy() const override
   {
-    return make_unique<FunctionExpr>(func_type_, child_->copy(), additional_param_);
+    unique_ptr<Expression> first_child_copy;
+    unique_ptr<Expression> second_child_copy;
+    if (child_) {
+      first_child_copy = child_->copy();
+    }
+    if (second_child_) {
+      second_child_copy = second_child_->copy();
+    }
+    return make_unique<FunctionExpr>(func_type_, std::move(first_child_copy), std::move(second_child_copy), additional_param_);
   }
 
   bool equal(const Expression &other) const override;
@@ -578,18 +595,27 @@ public:
   Type func_type() const { return func_type_; }
   unique_ptr<Expression> &child() { return child_; }
   const unique_ptr<Expression> &child() const { return child_; }
+  unique_ptr<Expression> &second_child() { return second_child_; }
+  const unique_ptr<Expression> &second_child() const { return second_child_; }
   const Value &additional_param() const { return additional_param_; }
 
 private:
   RC calc_length(const Value &input, Value &result) const;
   RC calc_round(const Value &input, Value &result) const;
   RC calc_date_format(const Value &input, Value &result) const;
+  RC calc_string_to_vector(const Value &input, Value &result) const;
+  RC calc_vector_to_string(const Value &input, Value &result) const;
+  RC calc_distance(const Value &left, const Value &right, Value &result) const;
+  float compute_cosine_distance(const vector<float> &v1, const vector<float> &v2) const;
+  float compute_euclidean_distance(const vector<float> &v1, const vector<float> &v2) const;
+  float compute_dot_product(const vector<float> &v1, const vector<float> &v2) const;
 
   string format_date_string(const string &date_str, const string &format) const;
 
 private:
   FunctionExpr::Type     func_type_;  ///< 函数名称
   unique_ptr<Expression> child_;      ///< 函数参数表达式
+  unique_ptr<Expression> second_child_; ///< 可选的第二个参数表达式
   Value                  additional_param_; ///< 函数的附加参数，比如 ROUND 的小数位数，DATE_FORMAT 的格式字符串
 };
 

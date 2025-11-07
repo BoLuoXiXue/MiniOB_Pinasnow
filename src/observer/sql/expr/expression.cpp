@@ -15,7 +15,11 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple.h"
 #include "sql/expr/arithmetic_operator.hpp"
+#include "common/type/vector_type.h"
+#include <algorithm>
+#include <cctype>
 #include <cmath>  // 为 functionexpr 增加此头文件
+#include <vector>
 // 为子查询新增头文件
 #include "sql/stmt/select_stmt.h"
 #include "sql/operator/logical_operator.h"
@@ -733,11 +737,25 @@ RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &ty
 // FunctionExpr Implementation
 
 FunctionExpr::FunctionExpr(Type type, Expression *child, Value additional_param)
-    : func_type_(type), child_(child), additional_param_(additional_param)
+    : FunctionExpr(type, child, nullptr, additional_param)
 {}
 
 FunctionExpr::FunctionExpr(Type type, unique_ptr<Expression> child, Value additional_param)
-    : func_type_(type), child_(std::move(child)), additional_param_(additional_param)
+    : FunctionExpr(type, std::move(child), nullptr, additional_param)
+{}
+
+FunctionExpr::FunctionExpr(Type type, Expression *first_child, Expression *second_child, Value additional_param)
+    : func_type_(type), child_(first_child), second_child_(second_child), additional_param_(additional_param)
+{}
+
+FunctionExpr::FunctionExpr(Type type,
+                           unique_ptr<Expression> first_child,
+                           unique_ptr<Expression> second_child,
+                           Value additional_param)
+    : func_type_(type),
+      child_(std::move(first_child)),
+      second_child_(std::move(second_child)),
+      additional_param_(additional_param)
 {}
 
 bool FunctionExpr::equal(const Expression &other) const
@@ -749,9 +767,31 @@ bool FunctionExpr::equal(const Expression &other) const
     return false;
   }
   const auto &other_func_expr = static_cast<const FunctionExpr &>(other);
-  // 在目前的实现中，相同类型的 FunctionExpr 的 additional_param_ 一定是相同类型的 Value，因此可以直接比较
-  return func_type_ == other_func_expr.func_type_ && child_->equal(*other_func_expr.child_) &&
-         additional_param_.compare(other_func_expr.additional_param_) == 0;
+
+  bool first_child_equal = true;
+  if (child_ || other_func_expr.child_) {
+    if (child_ && other_func_expr.child_) {
+      first_child_equal = child_->equal(*other_func_expr.child_);
+    } else {
+      first_child_equal = false;
+    }
+  }
+
+  bool second_child_equal = true;
+  if (second_child_ || other_func_expr.second_child_) {
+    if (second_child_ && other_func_expr.second_child_) {
+      second_child_equal = second_child_->equal(*other_func_expr.second_child_);
+    } else {
+      second_child_equal = false;
+    }
+  }
+
+  bool additional_equal = additional_param_.attr_type() == other_func_expr.additional_param_.attr_type();
+  if (additional_equal && additional_param_.attr_type() != AttrType::UNDEFINED) {
+    additional_equal = additional_param_.compare(other_func_expr.additional_param_) == 0;
+  }
+
+  return func_type_ == other_func_expr.func_type_ && first_child_equal && second_child_equal && additional_equal;
 }
 
 AttrType FunctionExpr::value_type() const
@@ -760,6 +800,12 @@ AttrType FunctionExpr::value_type() const
     case Type::LENGTH: return AttrType::INTS;
     case Type::ROUND: return AttrType::FLOATS;
     case Type::DATE_FORMAT: return AttrType::CHARS;
+    case Type::STRING_TO_VECTOR: return AttrType::VECTORS;
+    case Type::VECTOR_TO_STRING: return AttrType::CHARS;
+    case Type::DISTANCE:
+    case Type::COSINE_DISTANCE:
+    case Type::EUCLIDEAN_DISTANCE:
+    case Type::DOT_PRODUCT: return AttrType::FLOATS;
     default: return AttrType::UNDEFINED;
   }
 }
@@ -771,12 +817,22 @@ int FunctionExpr::value_length() const
     case Type::ROUND: return sizeof(float);
     // 暂时设 DATE_FORMAT 返回的字符串最大长度为 255
     case Type::DATE_FORMAT: return 255;  // 字符串类型，返回最大长度
+    case Type::STRING_TO_VECTOR: return 2048;
+    case Type::VECTOR_TO_STRING: return 262128;
+    case Type::DISTANCE:
+    case Type::COSINE_DISTANCE:
+    case Type::EUCLIDEAN_DISTANCE:
+    case Type::DOT_PRODUCT: return sizeof(float);
     default: return 4;
   }
 }
 
 RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
 {
+  if (child_ == nullptr) {
+    return RC::INVALID_ARGUMENT;
+  }
+
   Value child_value;
   RC    rc = child_->get_value(tuple, child_value);
   if (rc != RC::SUCCESS) {
@@ -789,10 +845,34 @@ RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
     return RC::SUCCESS;
   }
 
+  Value second_value;
+  const bool need_second_child = func_type_ == Type::DISTANCE || func_type_ == Type::COSINE_DISTANCE ||
+                                 func_type_ == Type::EUCLIDEAN_DISTANCE || func_type_ == Type::DOT_PRODUCT;
+  if (need_second_child) {
+    if (!second_child_) {
+      LOG_WARN("function expects two arguments but second child is null");
+      return RC::INVALID_ARGUMENT;
+    }
+    rc = second_child_->get_value(tuple, second_value);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+    if (second_value.is_null()) {
+      value.set_null();
+      return RC::SUCCESS;
+    }
+  }
+
   switch (func_type_) {
     case Type::LENGTH: return calc_length(child_value, value);
     case Type::ROUND: return calc_round(child_value, value);
     case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    case Type::STRING_TO_VECTOR: return calc_string_to_vector(child_value, value);
+    case Type::VECTOR_TO_STRING: return calc_vector_to_string(child_value, value);
+    case Type::DISTANCE:
+    case Type::COSINE_DISTANCE:
+    case Type::EUCLIDEAN_DISTANCE:
+    case Type::DOT_PRODUCT: return calc_distance(child_value, second_value, value);
     default: return RC::UNIMPLEMENTED;
   }
 }
@@ -843,6 +923,10 @@ RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
 
 RC FunctionExpr::try_get_value(Value &value) const
 {
+  if (child_ == nullptr) {
+    return RC::INVALID_ARGUMENT;
+  }
+
   Value child_value;
   RC    rc = child_->try_get_value(child_value);
   if (rc != RC::SUCCESS) {
@@ -855,10 +939,34 @@ RC FunctionExpr::try_get_value(Value &value) const
     return RC::SUCCESS;
   }
 
+  Value second_value;
+  const bool need_second_child = func_type_ == Type::DISTANCE || func_type_ == Type::COSINE_DISTANCE ||
+                                 func_type_ == Type::EUCLIDEAN_DISTANCE || func_type_ == Type::DOT_PRODUCT;
+  if (need_second_child) {
+    if (!second_child_) {
+      LOG_WARN("function expects two arguments but second child is null");
+      return RC::INVALID_ARGUMENT;
+    }
+    rc = second_child_->try_get_value(second_value);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+    if (second_value.is_null()) {
+      value.set_null();
+      return RC::SUCCESS;
+    }
+  }
+
   switch (func_type_) {
     case Type::LENGTH: return calc_length(child_value, value);
     case Type::ROUND: return calc_round(child_value, value);
     case Type::DATE_FORMAT: return calc_date_format(child_value, value);
+    case Type::STRING_TO_VECTOR: return calc_string_to_vector(child_value, value);
+    case Type::VECTOR_TO_STRING: return calc_vector_to_string(child_value, value);
+    case Type::DISTANCE:
+    case Type::COSINE_DISTANCE:
+    case Type::EUCLIDEAN_DISTANCE:
+    case Type::DOT_PRODUCT: return calc_distance(child_value, second_value, value);
     default: return RC::UNIMPLEMENTED;
   }
 }
@@ -959,6 +1067,159 @@ RC FunctionExpr::calc_date_format(const Value &input, Value &result) const
   result.set_string(formatted.c_str());
 
   return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_string_to_vector(const Value &input, Value &result) const
+{
+  if (input.attr_type() != AttrType::CHARS) {
+    LOG_WARN("STRING_TO_VECTOR requires a string input");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  VectorType    vector_type;
+  vector<float> vec;
+  RC            rc = vector_type.parse_vector_from_string(input.get_string(), vec);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  result.set_vector(vec);
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_vector_to_string(const Value &input, Value &result) const
+{
+  if (input.attr_type() != AttrType::VECTORS) {
+    LOG_WARN("VECTOR_TO_STRING requires a vector input");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  VectorType vector_type;
+  string     output;
+  RC         rc = vector_type.to_string(input, output);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  result.set_string(output.c_str(), static_cast<int>(output.length()));
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::calc_distance(const Value &left, const Value &right, Value &result) const
+{
+  if (left.attr_type() != AttrType::VECTORS || right.attr_type() != AttrType::VECTORS) {
+    LOG_WARN("DISTANCE requires vector inputs");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  vector<float> left_vec  = left.get_vector();
+  vector<float> right_vec = right.get_vector();
+
+  if (left_vec.size() != right_vec.size()) {
+    LOG_WARN("vectors must have the same dimension to compute distance");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  auto resolve_metric = [](const string &metric) -> int {
+    string upper_metric(metric);
+    std::transform(upper_metric.begin(), upper_metric.end(), upper_metric.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    if (upper_metric == "COSINE") {
+      return 0;
+    }
+    if (upper_metric == "EUCLIDEAN") {
+      return 1;
+    }
+    if (upper_metric == "DOT") {
+      return 2;
+    }
+    return -1;
+  };
+
+  int metric_index = 1;  // 默认欧氏距离
+  switch (func_type_) {
+    case Type::DISTANCE: {
+      if (additional_param_.attr_type() != AttrType::CHARS) {
+        LOG_WARN("DISTANCE requires distance type string as third argument");
+        return RC::INVALID_ARGUMENT;
+      }
+      metric_index = resolve_metric(additional_param_.get_string());
+      if (metric_index < 0) {
+        LOG_WARN("invalid distance type. expected COSINE, EUCLIDEAN, or DOT");
+        return RC::INVALID_ARGUMENT;
+      }
+    } break;
+    case Type::COSINE_DISTANCE: metric_index = 0; break;
+    case Type::EUCLIDEAN_DISTANCE: metric_index = 1; break;
+    case Type::DOT_PRODUCT: metric_index = 2; break;
+    default: break;
+  }
+
+  float distance = 0.0f;
+  switch (metric_index) {
+    case 0: distance = compute_cosine_distance(left_vec, right_vec); break;
+    case 1: distance = compute_euclidean_distance(left_vec, right_vec); break;
+    case 2: distance = compute_dot_product(left_vec, right_vec); break;
+    default: return RC::INVALID_ARGUMENT;
+  }
+
+  result.set_float(distance);
+  return RC::SUCCESS;
+}
+
+float FunctionExpr::compute_cosine_distance(const vector<float> &v1, const vector<float> &v2) const
+{
+  // 检查向量维度是否相同
+  if (v1.size() != v2.size()) {
+    LOG_ERROR("Vector dimensions mismatch: %zu vs %zu", v1.size(), v2.size());
+    return 1.0f; // 或者抛出异常
+  }
+  
+  float dot_product = 0.0f;
+  float norm1 = 0.0f;
+  float norm2 = 0.0f;
+
+  for (size_t i = 0; i < v1.size(); i++) {
+    dot_product += v1[i] * v2[i];
+    norm1 += v1[i] * v1[i];
+    norm2 += v2[i] * v2[i];
+  }
+
+  norm1 = std::sqrt(norm1);
+  norm2 = std::sqrt(norm2);
+
+  // 修复：使用阈值比较而不是直接相等
+  const float epsilon = 1e-10f;
+  if (norm1 < epsilon || norm2 < epsilon) {
+    // 零向量，返回最大距离
+    return 1.0f;
+  }
+
+  float cosine_similarity = dot_product / (norm1 * norm2);
+  
+  // 确保余弦相似度在有效范围内（避免浮点误差）
+  cosine_similarity = std::max(-1.0f, std::min(1.0f, cosine_similarity));
+  
+  return 1.0f - cosine_similarity;
+}
+
+float FunctionExpr::compute_euclidean_distance(const vector<float> &v1, const vector<float> &v2) const
+{
+  float sum = 0.0f;
+  for (size_t i = 0; i < v1.size(); i++) {
+    float diff = v1[i] - v2[i];
+    sum += diff * diff;
+  }
+  return std::sqrt(sum);
+}
+
+float FunctionExpr::compute_dot_product(const vector<float> &v1, const vector<float> &v2) const
+{
+  float result = 0.0f;
+  for (size_t i = 0; i < v1.size(); i++) {
+    result += v1[i] * v2[i];
+  }
+  return result;
 }
 
 string FunctionExpr::format_date_string(const string &date_str, const string &format) const

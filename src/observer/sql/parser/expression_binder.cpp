@@ -545,28 +545,39 @@ RC ExpressionBinder::bind_function_expression(
 
   auto function_expr = static_cast<FunctionExpr *>(expr.get());
 
-  // 获取子表达式并进行绑定
-  unique_ptr<Expression>        &child_expr = function_expr->child();
-  vector<unique_ptr<Expression>> child_bound_expressions;
+  auto bind_child = [&](unique_ptr<Expression> &child) -> RC {
+    if (!child) {
+      LOG_WARN("function expression child is null");
+      return RC::INVALID_ARGUMENT;
+    }
+    vector<unique_ptr<Expression>> child_bound_expressions;
+    RC rc = bind_expression(child, child_bound_expressions);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to bind child expression of function. rc=%s", strrc(rc));
+      return rc;
+    }
 
-  RC rc = bind_expression(child_expr, child_bound_expressions);
+    if (child_bound_expressions.size() != 1) {
+      LOG_WARN("invalid children number of function expression: %d", child_bound_expressions.size());
+      return RC::INVALID_ARGUMENT;
+    }
 
-  // bind 之后，先检查 rc，再检查子表达式数量
+    if (child_bound_expressions[0].get() != child.get()) {
+      child.reset(child_bound_expressions[0].release());
+    }
+    return RC::SUCCESS;
+  };
+
+  RC rc = bind_child(function_expr->child());
   if (OB_FAIL(rc)) {
-    LOG_WARN("failed to bind child expression of function. rc=%s", strrc(rc));
     return rc;
   }
 
-  // 函数表达式的子表达式必须只有一个
-  if (child_bound_expressions.size() != 1) {
-    LOG_WARN("invalid children number of function expression: %d", child_bound_expressions.size());
-    return RC::INVALID_ARGUMENT;
-  }
-
-  // 如果绑定后的子表达式与原表达式不同，则更新子表达式
-  // 若一个表达式不需要绑定（或者只是其子表达式需要绑定），则在 bind_expression 过程中不会创建新的表达式对象，而是直接将原表达式指针 move 入 bound_expressions 向量中
-  if (child_bound_expressions[0].get() != child_expr.get()) {
-    child_expr.reset(child_bound_expressions[0].release());
+  if (function_expr->second_child()) {
+    rc = bind_child(function_expr->second_child());
+    if (OB_FAIL(rc)) {
+      return rc;
+    }
   }
 
   // 验证函数表达式的参数类型是否合法
