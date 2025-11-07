@@ -59,6 +59,12 @@ public:
   virtual bool is_vector_index() { return false; }
 
   const IndexMeta &index_meta() const { return index_meta_; }
+
+  /**
+   * @brief 获取可修改的索引元数据 (用于更新统计信息等)
+   */
+  IndexMeta &index_meta() { return index_meta_; }
+  
   const std::vector<const FieldMeta *> &field_metas() const { return field_metas_; }
 
   /**

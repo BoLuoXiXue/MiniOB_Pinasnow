@@ -335,7 +335,14 @@ int TableMeta::deserialize(istream &is)
   storage_engine_ = static_cast<StorageEngine>(storage_engine);
   name_.swap(table_name);
   fields_.swap(fields);
-  record_size_ = fields_.back().offset() + fields_.back().len() - fields_.begin()->offset();
+  // record_size_ = fields_.back().offset() + fields_.back().len() - fields_.begin()->offset();
+  // 正确的计算方式是最后一个字段的偏移量 + 最后一个字段的长度
+  // 这与 init() 和 recalculate_offsets_and_size() 的逻辑一致
+  if (fields_.empty()) {
+    record_size_ = 0;
+  } else {
+    record_size_ = fields_.back().offset() + fields_.back().len();
+  }
 
   for (const FieldMeta &field_meta : fields_) {
     if (!field_meta.visible()) {

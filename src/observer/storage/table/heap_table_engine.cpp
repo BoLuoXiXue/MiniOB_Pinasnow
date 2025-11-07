@@ -68,9 +68,13 @@ RC HeapTableEngine::insert_record(Record &record)
   if (rc == RC::SUCCESS) {
     for (size_t i = 0; i < indexes_.size(); ++i) {
       if (doc_lengths[i] > 0) {
-        table_meta_->update_index_stats(indexes_[i]->index_meta().name(),
-                                        1, // doc_delta
-                                        doc_lengths[i]); // token_delta
+        const char* index_name = indexes_[i]->index_meta().name();
+        int doc_delta = 1;
+        int64_t token_delta = doc_lengths[i];
+        // 更新副本 A (TableMeta)
+        table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+        // 更新副本 B (Index* 对象)
+        indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
       }
     }
   }
@@ -118,7 +122,13 @@ RC HeapTableEngine::delete_record(const Record &record)
   // 成功删除索引，更新元数据
   for (size_t i = 0; i < indexes_.size(); ++i) {
     if (doc_lengths[i] > 0) {
-      table_meta_->update_index_stats(indexes_[i]->index_meta().name(), -1, -doc_lengths[i]);
+      const char* index_name = indexes_[i]->index_meta().name();
+      int doc_delta = -1;
+      int64_t token_delta = -doc_lengths[i];
+      // 更新副本 A (TableMeta)
+      table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+      // 更新副本 B (Index* 对象)
+      indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
     }
   }
   rc = record_handler_->delete_record(&record.rid());
@@ -257,6 +267,10 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
   /// 接下来将这个索引放到表的元数据中
   // --- 在元数据持久化之前，设置统计信息 ---
   new_index_meta.set_doc_stats(total_doc_count, total_token_count);
+
+  // 同步更新 Index* (副本 B) 中的 IndexMeta
+  index->index_meta().set_doc_stats(total_doc_count, total_token_count);
+
   TableMeta new_table_meta(*table_meta_);
   rc = new_table_meta.add_index(new_index_meta);
   if (rc != RC::SUCCESS) {
@@ -707,7 +721,13 @@ RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Recor
   // 步骤 4: 更新元数据统计
   for (size_t i = 0; i < indexes_.size(); ++i) {
       int64_t token_delta = static_cast<int64_t>(new_doc_lengths[i]) - static_cast<int64_t>(old_doc_lengths[i]);
-      table_meta_->update_index_stats(indexes_[i]->index_meta().name(), 0, token_delta);
+      const char* index_name = indexes_[i]->index_meta().name();
+      int doc_delta = 0; // 文档总数在 UPDATE 时不变
+
+      // 更新副本 A (TableMeta)
+      table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+      // 更新副本 B (Index* 对象)
+      indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
    }
 
   return RC::SUCCESS;
