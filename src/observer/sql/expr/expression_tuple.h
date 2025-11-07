@@ -60,7 +60,22 @@ public:
     }
 
     const ExprPointerType &expression = expressions_[index];
-    spec                              = TupleCellSpec(expression->name());
+    const char *alias = expression->alias();
+    // 使用表达式的 name 或 alias 构造 TupleCellSpec 返回，适配 view 的查询，使得 expression_tuple 能够正确转换为 valuelisttuple
+    if(alias != nullptr && strlen(alias) > 0) {
+      // 匹配查看 alias 是否是 viewname.fieldname 格式，若是则将 viewname 和 fieldname 拆开构造 TupleCellSpec
+      // strchr 用于查找某字符在字符串中第一次出现的位置，若找到则返回该字符位置的指针，否则返回空指针
+      const char *dot = strchr(alias, '.');
+      if(dot != nullptr) {
+        spec = TupleCellSpec(string(alias, dot - alias).c_str(), string(dot + 1).c_str(), alias);
+      }
+      else{
+        spec = TupleCellSpec(alias);
+      }
+    }
+    else{
+      spec = TupleCellSpec(expression->name());
+    }
     return RC::SUCCESS;
   }
 

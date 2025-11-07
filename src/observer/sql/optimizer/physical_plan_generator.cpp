@@ -51,6 +51,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/union_logical_operator.h"
 #include "sql/operator/union_physical_operator.h"
 #include "sql/optimizer/physical_plan_generator.h"
+#include "sql/operator/hash_join_physical_operator.h"
 
 using namespace std;
 
@@ -429,36 +430,79 @@ RC PhysicalPlanGenerator::create_plan(JoinLogicalOperator &join_oper, unique_ptr
     LOG_WARN("join operator should have 2 children, but have %d", child_opers.size());
     return RC::INTERNAL;
   }
+
+  // 为左右子算子创建物理算子
+  unique_ptr<PhysicalOperator> left_phy_oper;
+  rc = create(*child_opers[0], left_phy_oper, session);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to create left physical operator. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  unique_ptr<PhysicalOperator> right_phy_oper;
+  rc = create(*child_opers[1], right_phy_oper, session);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to create right physical operator. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 判断是否使用 Hash Join
   if (session->hash_join_on() && can_use_hash_join(join_oper)) {
-    // your code here
-  } else {
-    unique_ptr<PhysicalOperator> join_physical_oper(new NestedLoopJoinPhysicalOperator());
-    for (auto &child_oper : child_opers) {
-      unique_ptr<PhysicalOperator> child_physical_oper;
-      rc = create(*child_oper, child_physical_oper, session);
-      if (rc != RC::SUCCESS) {
-        LOG_WARN("failed to create physical child oper. rc=%s", strrc(rc));
-        return rc;
-      }
+    LOG_TRACE("use hash join");
 
-      join_physical_oper->add_child(std::move(child_physical_oper));
-    }
+    auto hash_join_oper = make_unique<HashJoinPhysicalOperator>();
+    hash_join_oper->add_child(std::move(left_phy_oper));
+    hash_join_oper->add_child(std::move(right_phy_oper));
 
-    // 将连接条件传递给物理算子
+    // 传递连接条件
     vector<unique_ptr<Expression>> &join_predicates = join_oper.get_join_predicates();
     if (!join_predicates.empty()) {
-      auto *nested_loop_join = static_cast<NestedLoopJoinPhysicalOperator*>(join_physical_oper.get());
-      nested_loop_join->set_predicates(std::move(join_predicates));
+      hash_join_oper->set_predicates(std::move(join_predicates));
     }
 
-    oper = std::move(join_physical_oper);
+    oper = std::move(hash_join_oper);
+  } else {
+    LOG_TRACE("use nested loop join");
+
+    auto nested_loop_join_oper = make_unique<NestedLoopJoinPhysicalOperator>();
+    nested_loop_join_oper->add_child(std::move(left_phy_oper));
+    nested_loop_join_oper->add_child(std::move(right_phy_oper));
+
+    // 传递连接条件
+    vector<unique_ptr<Expression>> &join_predicates = join_oper.get_join_predicates();
+    if (!join_predicates.empty()) {
+      nested_loop_join_oper->set_predicates(std::move(join_predicates));
+    }
+
+    oper = std::move(nested_loop_join_oper);
   }
   return rc;
 }
 
 bool PhysicalPlanGenerator::can_use_hash_join(JoinLogicalOperator &join_oper)
 {
-  // your code here
+  // 检查是否有等值连接条件
+  vector<unique_ptr<Expression>> &predicates = join_oper.get_join_predicates();
+
+  for (auto &predicate : predicates) {
+    if (predicate->type() != ExprType::COMPARISON) {
+      continue;
+    }
+
+    ComparisonExpr *comp_expr = static_cast<ComparisonExpr *>(predicate.get());
+
+    // 至少有一个等值连接条件就可以使用 Hash Join
+    if (comp_expr->comp() == CompOp::EQUAL_TO) {
+      Expression *left  = comp_expr->left().get();
+      Expression *right = comp_expr->right().get();
+
+      // 确保两边都是字段表达式
+      if (left->type() == ExprType::FIELD && right->type() == ExprType::FIELD) {
+        return true;
+      }
+    }
+  }
+
   return false;
 }
 

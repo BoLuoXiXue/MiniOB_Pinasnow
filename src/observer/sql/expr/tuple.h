@@ -493,7 +493,6 @@ public:
   virtual RC find_cell(const TupleCellSpec &spec, Value &cell) const override
   {
     ASSERT(cells_.size() == specs_.size(), "cells_.size()=%d, specs_.size()=%d", cells_.size(), specs_.size());
-
     const int size = static_cast<int>(specs_.size());
     for (int i = 0; i < size; i++) {
       if (specs_[i].equals(spec)) {
