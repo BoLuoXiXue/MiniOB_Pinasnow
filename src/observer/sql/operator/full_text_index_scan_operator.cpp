@@ -99,7 +99,7 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
       }
     }
     
-    idf[token] = log( 1.0 + (N - n_q_i + 0.5) / (n_q_i + 0.5) );
+    idf[token] = log( (N - n_q_i + 0.5) / (n_q_i + 0.5) );
   }
 
   // 6. 遍历所有匹配的文档，计算 TF 并累加得分
