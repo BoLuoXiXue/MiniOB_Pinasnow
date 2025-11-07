@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/view/view.h"
 #include "sql/optimizer/logical_plan_generator.h"
 #include "sql/optimizer/physical_plan_generator.h"
+#include "sql/optimizer/rewriter.h"
 #include "common/log/log.h"
 
 RC CreateViewExecutor::execute(SQLStageEvent *sql_event)
@@ -65,7 +66,24 @@ RC CreateViewExecutor::execute(SQLStageEvent *sql_event)
     return rc;
   }
 
-  // 4. 创建物理算子
+  // 4. 使用 Rewriter 优化逻辑算子
+  Rewriter rewriter;
+  bool change_made = false;
+  do {
+    change_made = false;
+    rc = rewriter.rewrite(logical_oper, change_made);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("Failed to rewrite logical operator for view: %s, rc=%s",
+               create_view_stmt->view_name().c_str(), strrc(rc));
+      delete select_stmt_base;
+      return rc;
+    }
+  } while (change_made);
+
+  LOG_INFO("Successfully optimized logical operator for view: %s", 
+           create_view_stmt->view_name().c_str());
+
+  // 5. 创建物理算子
   unique_ptr<PhysicalOperator> physical_oper;
   PhysicalPlanGenerator physical_generator;
   rc = physical_generator.create(*logical_oper, physical_oper, session);
@@ -76,7 +94,7 @@ RC CreateViewExecutor::execute(SQLStageEvent *sql_event)
     return rc;
   }
 
-  // 5. 设置视图的物理算子
+  // 6. 设置视图的物理算子
   View *view = db->find_view(create_view_stmt->view_name().c_str());
   if (view == nullptr) {
     LOG_WARN("View not found after creation: %s", create_view_stmt->view_name().c_str());
@@ -85,10 +103,10 @@ RC CreateViewExecutor::execute(SQLStageEvent *sql_event)
   }
   view->set_physical_operator(std::move(physical_oper));
 
-  LOG_INFO("Successfully executed CREATE VIEW with physical operator: %s", 
+  LOG_INFO("Successfully executed CREATE VIEW with optimized physical operator: %s", 
            create_view_stmt->view_name().c_str());
 
-  // 6. 清理 SelectStmt
+  // 7. 清理 SelectStmt
   delete select_stmt_base;
   
   return RC::SUCCESS;
