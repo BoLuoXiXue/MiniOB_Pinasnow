@@ -19,6 +19,7 @@ See the Mulan PSL v2 for more details. */
 #include <algorithm>
 #include <cctype>
 #include <cmath>  // 为 functionexpr 增加此头文件
+#include <limits>
 #include <vector>
 // 为子查询新增头文件
 #include "sql/stmt/select_stmt.h"
@@ -1167,6 +1168,55 @@ RC FunctionExpr::calc_distance(const Value &left, const Value &right, Value &res
   return RC::SUCCESS;
 }
 
+namespace {
+
+long double kahan_dot(const vector<float> &lhs, const vector<float> &rhs)
+{
+  const size_t count = std::min(lhs.size(), rhs.size());
+  long double   sum  = 0.0L;
+  long double   c    = 0.0L;
+  for (size_t i = 0; i < count; i++) {
+    const long double prod = static_cast<long double>(lhs[i]) * static_cast<long double>(rhs[i]);
+    const long double y    = prod - c;
+    const long double t    = sum + y;
+    c                      = (t - sum) - y;
+    sum                    = t;
+  }
+  return sum;
+}
+
+long double kahan_square_sum(const vector<float> &vec)
+{
+  long double sum = 0.0L;
+  long double c   = 0.0L;
+  for (float value : vec) {
+    const long double square = static_cast<long double>(value) * static_cast<long double>(value);
+    const long double y      = square - c;
+    const long double t      = sum + y;
+    c                        = (t - sum) - y;
+    sum                      = t;
+  }
+  return sum;
+}
+
+long double kahan_diff_square_sum(const vector<float> &lhs, const vector<float> &rhs)
+{
+  const size_t count = std::min(lhs.size(), rhs.size());
+  long double   sum  = 0.0L;
+  long double   c    = 0.0L;
+  for (size_t i = 0; i < count; i++) {
+    const long double diff   = static_cast<long double>(lhs[i]) - static_cast<long double>(rhs[i]);
+    const long double square = diff * diff;
+    const long double y      = square - c;
+    const long double t      = sum + y;
+    c                        = (t - sum) - y;
+    sum                      = t;
+  }
+  return sum;
+}
+
+}  // namespace
+
 float FunctionExpr::compute_cosine_distance(const vector<float> &v1, const vector<float> &v2) const
 {
   // 检查向量维度是否相同
@@ -1175,51 +1225,40 @@ float FunctionExpr::compute_cosine_distance(const vector<float> &v1, const vecto
     return 1.0f; // 或者抛出异常
   }
   
-  float dot_product = 0.0f;
-  float norm1 = 0.0f;
-  float norm2 = 0.0f;
+  const long double norm1_sq = kahan_square_sum(v1);
+  const long double norm2_sq = kahan_square_sum(v2);
+  const long double epsilon  = std::numeric_limits<long double>::epsilon();
 
-  for (size_t i = 0; i < v1.size(); i++) {
-    dot_product += v1[i] * v2[i];
-    norm1 += v1[i] * v1[i];
-    norm2 += v2[i] * v2[i];
-  }
-
-  norm1 = std::sqrt(norm1);
-  norm2 = std::sqrt(norm2);
-
-  // 修复：使用阈值比较而不是直接相等
-  const float epsilon = 1e-10f;
-  if (norm1 < epsilon || norm2 < epsilon) {
-    // 零向量，返回最大距离
+  if (norm1_sq <= epsilon || norm2_sq <= epsilon) {
     return 1.0f;
   }
 
-  float cosine_similarity = dot_product / (norm1 * norm2);
-  
-  // 确保余弦相似度在有效范围内（避免浮点误差）
-  cosine_similarity = std::max(-1.0f, std::min(1.0f, cosine_similarity));
-  
-  return 1.0f - cosine_similarity;
+  const long double norm1             = std::sqrt(norm1_sq);
+  const long double norm2             = std::sqrt(norm2_sq);
+  const long double cosine_similarity = kahan_dot(v1, v2) / (norm1 * norm2);
+
+  long double bounded_similarity = cosine_similarity;
+  if (bounded_similarity > 1.0L) {
+    bounded_similarity = 1.0L;
+  } else if (bounded_similarity < -1.0L) {
+    bounded_similarity = -1.0L;
+  }
+
+  return static_cast<float>(1.0L - bounded_similarity);
 }
 
 float FunctionExpr::compute_euclidean_distance(const vector<float> &v1, const vector<float> &v2) const
 {
-  float sum = 0.0f;
-  for (size_t i = 0; i < v1.size(); i++) {
-    float diff = v1[i] - v2[i];
-    sum += diff * diff;
+  const long double squared_sum = kahan_diff_square_sum(v1, v2);
+  if (squared_sum <= 0.0L) {
+    return 0.0f;
   }
-  return std::sqrt(sum);
+  return static_cast<float>(std::sqrt(squared_sum));
 }
 
 float FunctionExpr::compute_dot_product(const vector<float> &v1, const vector<float> &v2) const
 {
-  float result = 0.0f;
-  for (size_t i = 0; i < v1.size(); i++) {
-    result += v1[i] * v2[i];
-  }
-  return result;
+  return static_cast<float>(kahan_dot(v1, v2));
 }
 
 string FunctionExpr::format_date_string(const string &date_str, const string &format) const
