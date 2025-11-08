@@ -16,7 +16,8 @@ IMPLEMENT_GET_PRIVATE_VAR(KeywordExtractor, cppjieba::KeywordExtractor, stopWord
 RC JiebaTokenizer::cut(std::string &text, std::vector<std::string> &tokens)
 {
     // Implement Jieba tokenizer logic here
-    jieba.Cut(text, tokens);
+    // jieba.Cut(text, tokens);
+    jieba.CutForSearch(text, tokens);
     // Remove stop words
     auto &stopWords_ = *GET_PRIVATE(cppjieba::KeywordExtractor, &jieba.extractor, KeywordExtractor, stopWords_);
     tokens.erase(std::remove_if(tokens.begin(),

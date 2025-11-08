@@ -60,7 +60,7 @@ RC FullTextIndexScanOperator::calculate_bm25_scores()
   // 3. 从 FullTextIndex 获取 B+ 树
   BplusTreeHandler& doc_tree = index_->doc_to_len_tree();
   BplusTreeHandler& inv_tree = index_->token_to_docs_tree();
-  // *** [!!] 修改点 3：获取 TF 树 ***
+  // 获取 TF 树
   BplusTreeHandler& tf_tree = index_->tf_tree();
 
   // 4. 从 IndexMeta 获取真实的全局统计数据
