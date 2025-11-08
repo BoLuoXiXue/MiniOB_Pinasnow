@@ -17,6 +17,7 @@ See the Mulan PSL v2 for more details. */
 #include <vector>
 
 #include "sql/stmt/stmt.h"
+#include "storage/index/index_meta.h"
 
 struct CreateIndexSqlNode;
 class Table;
@@ -29,8 +30,10 @@ class FieldMeta;
 class CreateIndexStmt : public Stmt
 {
 public:
-  CreateIndexStmt(Table *table, std::vector<const FieldMeta *> field_metas, const string &index_name, bool is_unique = false)
-      : table_(table), field_metas_(std::move(field_metas)), index_name_(index_name), is_unique_(is_unique)
+  CreateIndexStmt(Table *table, std::vector<const FieldMeta *> field_metas, const string &index_name, bool is_unique,
+                  IndexMeta::IndexType index_type, const string& parser_name)
+       : table_(table), field_metas_(std::move(field_metas)), index_name_(index_name), is_unique_(is_unique)
+      , index_type_(index_type), parser_name_(parser_name)
   {}
 
   virtual ~CreateIndexStmt() = default;
@@ -41,6 +44,8 @@ public:
   const std::vector<const FieldMeta *> &field_metas() const { return field_metas_; }
   const string    &index_name() const { return index_name_; }
   bool             is_unique() const { return is_unique_; }
+  IndexMeta::IndexType index_type() const { return index_type_; }
+  const string&    parser_name() const { return parser_name_; }
 
 public:
   static RC create(Db *db, const CreateIndexSqlNode &create_index, Stmt *&stmt);
@@ -50,4 +55,6 @@ private:
   std::vector<const FieldMeta *>  field_metas_;
   string                          index_name_;
   bool                            is_unique_ = false;
+  IndexMeta::IndexType            index_type_ = IndexMeta::IndexType::BTREE;
+  string                          parser_name_;
 };

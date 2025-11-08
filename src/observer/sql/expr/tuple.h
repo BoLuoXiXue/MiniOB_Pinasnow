@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/value.h"
 #include "storage/record/record.h"
 #include "common/lang/bitmap.h"
+#include "sql/expr/expr_match_against.h"
 
 class Table;
 class RowTuple;
@@ -41,7 +42,8 @@ enum class TupleType
   VALUE_LIST,   ///< 值列表元组，常量值组成
   JOINED,       ///< 连接元组，两个元组的逻辑拼接
   COMPOSITE,     ///< 组合元组，由多个子元组组成
-  EXPRESSION     ///< 表达式元组，由表达式计算结果组成
+  EXPRESSION,     ///< 表达式元组，由表达式计算结果组成
+  FULLTEXT_SCAN ///< 全文检索元组，包含匹配得分
 };
 
 /**
@@ -261,14 +263,19 @@ public:
 
     // 由于空值位图默认0值，所以这个判断可以省略，就算字段不允许为空，也不会影响结果
     if(field_meta->nullable()) {
-      // 检查空值位图
-      common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), table_->table_meta().field_num());
-      // 注意应该使用 field_id 而不是 index，因为空值位图是针对表的所有用户字段设计的，而不是针对当前tuple的字段设计的
-      if (null_bitmap.get_bit(field_meta->field_id())) {
+      // 使用“用户字段数”，而不是“总字段数”，以匹配 db.cpp 中的写入逻辑
+      int user_field_num = table_->table_meta().field_num() - table_->table_meta().sys_field_num();
+      common::Bitmap   null_bitmap(const_cast<char *>(this->record_->data()), user_field_num);
+      
+      int field_id_to_check = field_meta->field_id();
+      bool is_null = null_bitmap.get_bit(field_id_to_check);
+
+      LOG_INFO("cell_at: Checking field '%s' (field_id=%d). Bitmap size=%d. get_bit(%d) returned: %s", 
+               field_meta->name(), field_id_to_check, user_field_num, field_id_to_check, is_null ? "true" : "false");
+
+      if (is_null) {
         // 该字段为 NULL
         cell.set_null();
-        // 不需要 set_type ，value 就是 NULL 类型
-        // cell.set_type(field_meta->type());
         return RC::SUCCESS;
       }
     }
@@ -276,7 +283,6 @@ public:
     cell.reset();
     const char *field_data = this->record_->data() + field_meta->offset();
 
-    // ------------------- [BEGIN 兼容性修复 缺陷 1] -------------------
     // 缺陷: 原始代码 没有 'else' 块, 导致 TEXTS 类型穿透
     //       并错误执行了 cell.set_data, 导致崩溃。
     // 修复: 将 LOB 和非 LOB 逻辑用 if-else 隔离。
@@ -313,20 +319,12 @@ public:
       return RC::SUCCESS;
     
     } else { 
-      // [保留的原有逻辑]: 你的所有其他数据类型 (int, char, float...) 
-      // 将 100% 执行此处的原有代码。
+      // 所有其他数据类型 (int, char, float...) 
       cell.set_type(field_meta->type());
       cell.set_data(const_cast<char *>(field_data), field_meta->len());
       return RC::SUCCESS;
 
-    } // [修复] 结束 else
-    // -------------------- [END 兼容性修复 缺陷 1] --------------------
-
-    /* [修复] 原始的 'fall-through' 逻辑已被移入 'else' 块中
-    cell.set_type(field_meta->type());
-    cell.set_data(const_cast<char *>(field_data), field_meta->len());
-    return RC::SUCCESS;
-    */
+    }
   }
 
   RC spec_at(int index, TupleCellSpec &spec) const override
@@ -638,3 +636,82 @@ inline RowTuple *Tuple::find_row_tuple(Tuple *tuple, const Table *table)
   // 未找到
   return nullptr;
 }
+
+/**
+ * @brief 全文索引扫描返回的元组
+ * @ingroup Tuple
+ * @details
+ * 包装一个 RowTuple (用于原始记录数据)
+ * 并附加一个 Value (用于 BM25 分数)
+ */
+class FullTextScanTuple : public Tuple
+{
+public:
+    FullTextScanTuple() : score_val_(0.0f) {}
+    ~FullTextScanTuple() = default;
+
+    TupleType tuple_type() const override { return TupleType::FULLTEXT_SCAN; }
+
+    void set_schema(const Table *table, const vector<FieldMeta> *fields)
+    {
+        row_tuple_.set_schema(table, fields);
+    }
+
+    void set_record_and_score(Record *record, const Value& score)
+    {
+        row_tuple_.set_record(record);
+        score_val_ = score;
+    }
+
+    void get_child_tuples(vector<Tuple *> &child_tuples) const override
+    {
+      // FullTextScanTuple 包装了 RowTuple，但我们不将其暴露为子 tuple
+      // 因为它是内部实现细节
+    }
+
+    int cell_num() const override {
+        // 原始列 + 1 (score)
+        return row_tuple_.cell_num() + 1;
+    }
+
+    RC cell_at(int index, Value &cell) const override
+    {
+        if (index < 0) return RC::INVALID_ARGUMENT;
+        if (index < row_tuple_.cell_num()) {
+            return row_tuple_.cell_at(index, cell); //
+        }
+        if (index == row_tuple_.cell_num()) {
+            cell = score_val_;
+            return RC::SUCCESS;
+        }
+        return RC::INVALID_ARGUMENT;
+    }
+
+    RC spec_at(int index, TupleCellSpec &spec) const override
+    {
+        if (index < 0) return RC::INVALID_ARGUMENT;
+        if (index < row_tuple_.cell_num()) {
+            return row_tuple_.spec_at(index, spec); //
+        }
+        if (index == row_tuple_.cell_num()) {
+            spec = TupleCellSpec(FTS_SCORE_ALIAS_NAME); //
+            return RC::SUCCESS;
+        }
+        return RC::INVALID_ARGUMENT;
+    }
+
+    RC find_cell(const TupleCellSpec &spec, Value &cell) const override
+    {
+        // 优先查找 "score"
+        if (strcmp(spec.alias(), FTS_SCORE_ALIAS_NAME) == 0) {
+            cell = score_val_;
+            return RC::SUCCESS;
+        }
+        // 否则，在原始记录中查找
+        return row_tuple_.find_cell(spec, cell); //
+    }
+
+private:
+    RowTuple row_tuple_; // 包装 RowTuple 以重用其逻辑
+    Value    score_val_; // 存储 BM25 分数
+};

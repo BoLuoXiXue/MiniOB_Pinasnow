@@ -11,6 +11,8 @@
 #include "sql/parser/yacc_sql.hpp"
 #include "sql/parser/lex_sql.h"
 #include "sql/expr/expression.h"
+#include "sql/expr/expr_match_against.h"
+#include "sql/expr/expr_tokenize.h"
 
 using namespace std;
 
@@ -84,12 +86,23 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         BY
         CREATE
         DROP
+        ALTER
+        RENAME
+        TO
+        ADD
+        COLUMN
+        CHANGE
         GROUP
         TABLE
         TABLES
         VIEW
         INDEX
         UNIQUE
+        MATCH_T
+        AGAINST_T
+        FULLTEXT_T
+        WITH_T
+        PARSER_T
         CALC
         SELECT
         UNION
@@ -146,6 +159,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         JOIN
         LENGTH
         ROUND
+        TOKENIZE_T
         DATE_FORMAT
         NULL_T
         IS
@@ -178,6 +192,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
   vector<string> *                           key_list;
   vector<UpdateFieldValue> *                 update_list;
   char *                                     cstring;
+  CreateIndexSqlNode *                       index_def_node;
   OrderByNode *                              order_by_node;
   RelationWithAlias *                       relation_with_alias;
   int                                        number;
@@ -257,6 +272,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <sql_node>            create_table_stmt
 %type <sql_node>            create_view_stmt
 %type <sql_node>            drop_table_stmt
+%type <sql_node>            alter_table_stmt
 %type <sql_node>            drop_view_stmt
 %type <sql_node>            analyze_table_stmt
 %type <sql_node>            show_tables_stmt
@@ -271,6 +287,10 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <sql_node>            explain_stmt
 %type <sql_node>            set_variable_stmt
 %type <sql_node>            help_stmt
+%type <index_def_node>      opt_unique_or_fulltext // 替换 opt_unique 和 opt_fulltext_parser
+%type <cstring>             opt_parser
+%type <index_def_node>      index_def
+%type <index_def_node>      alter_index_def
 %type <sql_node>            exit_stmt
 %type <sql_node>            single_select_stmt
 %type <sql_node>            command_wrapper
@@ -301,6 +321,7 @@ command_wrapper:
   | create_view_stmt
   | drop_table_stmt
   | drop_view_stmt
+  | alter_table_stmt
   | analyze_table_stmt
   | show_tables_stmt
   | desc_table_stmt
@@ -379,6 +400,57 @@ drop_view_stmt:    /*drop view 语句的语法解析树*/
       $$->drop_view.view_name = $3;
     };
 
+alter_table_stmt:
+    ALTER TABLE ID RENAME TO ID
+    {
+        $$ = new ParsedSqlNode(SCF_ALTER_TABLE);
+        auto &alter_table = $$->alter_table;
+        alter_table.type = AlterTableSqlNode::RENAME_TABLE;
+        alter_table.relation_name = $3;
+        alter_table.new_relation_name = $6;
+    }
+    | ALTER TABLE ID ADD COLUMN attr_def
+    {
+        $$ = new ParsedSqlNode(SCF_ALTER_TABLE);
+        auto &alter_table = $$->alter_table;
+        alter_table.type = AlterTableSqlNode::ADD_COLUMN;
+        alter_table.relation_name = $3;
+        alter_table.attr_info = unique_ptr<AttrInfoSqlNode>($6);
+    }
+    | ALTER TABLE ID DROP COLUMN ID
+    {
+        $$ = new ParsedSqlNode(SCF_ALTER_TABLE);
+        auto &alter_table = $$->alter_table;
+        alter_table.type = AlterTableSqlNode::DROP_COLUMN;
+        alter_table.relation_name = $3;
+        alter_table.column_name = $6;
+    }
+    | ALTER TABLE ID CHANGE COLUMN ID attr_def
+    {
+        $$ = new ParsedSqlNode(SCF_ALTER_TABLE);
+        auto &alter_table = $$->alter_table;
+        alter_table.type = AlterTableSqlNode::CHANGE_COLUMN;
+        alter_table.relation_name = $3;
+        alter_table.column_name = $6;
+        alter_table.new_column_name = $7->name;
+        alter_table.attr_info = unique_ptr<AttrInfoSqlNode>($7);
+    }
+    | ALTER TABLE ID ADD alter_index_def // 使用新的 alter_index_def 规则
+    {
+        $$ = new ParsedSqlNode(SCF_ALTER_TABLE);
+       auto &alter_table = $$->alter_table;
+        alter_table.type = AlterTableSqlNode::ADD_INDEX;
+        alter_table.relation_name = $3;
+        // $5 是一个 CreateIndexSqlNode 指针
+        alter_table.index_name = $5->index_name;
+        alter_table.is_unique = $5->is_unique;
+        alter_table.index_columns.swap($5->attribute_names);
+        alter_table.is_fulltext = $5->is_fulltext;
+        alter_table.parser_name = $5->parser_name;
+        delete $5; // 释放临时的 CreateIndexSqlNode
+    }
+    ;
+
 analyze_table_stmt:  /* analyze table 语法的语法解析树*/
     ANALYZE TABLE identifier {
       $$ = new ParsedSqlNode(SCF_ANALYZE_TABLE);
@@ -399,26 +471,91 @@ desc_table_stmt:
     }
     ;
 
-create_index_stmt:    /*create index 语句的语法解析树*/
-    CREATE INDEX identifier ON identifier LBRACE attr_list RBRACE
+// --- opt_parser 规则 ---
+opt_parser:
+    /* empty */ { $$ = nullptr; }
+    | WITH_T PARSER_T ID { $$ = $3; }
+    ; 
+
+// 新规则：处理 INDEX 之前的关键字 (UNIQUE 或 FULLTEXT)
+opt_unique_or_fulltext:
+    /* empty */ 
     {
-      $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
-      CreateIndexSqlNode &create_index = $$->create_index;
-      create_index.index_name = $3;
-      create_index.relation_name = $5;
-      create_index.attribute_names.swap(*$7);
-      create_index.is_unique = false;
-      delete $7;
+        $$ = new CreateIndexSqlNode;
+        $$->is_unique = false;
+        $$->is_fulltext = false;
     }
-    | CREATE UNIQUE INDEX identifier ON identifier LBRACE attr_list RBRACE
+    | UNIQUE
+    {
+        $$ = new CreateIndexSqlNode;
+        $$->is_unique = true;
+        $$->is_fulltext = false;
+    }
+    | FULLTEXT_T
+    {
+        $$ = new CreateIndexSqlNode;
+        $$->is_unique = false;
+        $$->is_fulltext = true;
+    }
+    ;
+
+index_def:
+    opt_unique_or_fulltext INDEX ID ON ID LBRACE attr_list RBRACE opt_parser
+    {
+      $$ = $1; // $1 已经是包含 unique/fulltext 信息的 CreateIndexSqlNode*
+      $$->index_name = $3;
+      $$->relation_name = $5;
+      $$->attribute_names.swap(*$7);
+      delete $7;
+
+      if ($1->is_fulltext && $9 != nullptr) {
+          $$->parser_name = $9;
+          // free($9);
+      } else if ($1->is_fulltext) {
+          // 如果是 FULLTEXT 但 $9 == nullptr (没有 WITH PARSER)，则设置默认值
+          // (或者在 create_index_stmt.cpp 中检查)
+          $$->parser_name = "jieba"; // 假设 jieba 是默认值
+      }
+    }
+    ;
+
+// 专用于 ALTER TABLE 的索引定义规则 (不含 ON ID)
+alter_index_def:
+    opt_unique_or_fulltext INDEX ID LBRACE attr_list RBRACE opt_parser
+    {
+      $$ = $1; // $1 包含 unique/fulltext 信息
+      $$->index_name = $3;
+      // 注意：relation_name 在这里是缺失的，
+      // 但这没问题，因为 alter_table_stmt 规则  会从 $3 (ALTER TABLE ID) 处获取
+      $$->attribute_names.swap(*$5);
+      delete $5;
+
+      // --- 在这里处理 parser ---
+      if ($1->is_fulltext && $7 != nullptr) {
+        $$->parser_name = $7;
+        // free($7);
+      } else if ($1->is_fulltext) {
+        $$->parser_name = "jieba"; // 假设 jieba 是默认值
+      }
+    }
+    ;
+
+create_index_stmt:    /*create index 语句的语法解析树*/
+    // CREATE INDEX ID ON ID LBRACE attr_list RBRACE
+    CREATE index_def
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
-      create_index.index_name = $4;
-      create_index.relation_name = $6;
-      create_index.attribute_names.swap(*$8);
-      create_index.is_unique = true;
-      delete $8;
+      // $2 是 index_def 规则 [cite: 357-362] 返回的 CreateIndexSqlNode*
+      // 不能使用 memcpy ，因为它包含 std::vector 和 std::string (非 POD 类型)
+      create_index.index_name = std::move($2->index_name);
+      create_index.relation_name = std::move($2->relation_name);
+      create_index.attribute_names = std::move($2->attribute_names);
+      create_index.is_unique = $2->is_unique;
+      create_index.is_fulltext = $2->is_fulltext;
+      create_index.parser_name = std::move($2->parser_name);
+     
+      delete $2; // 现在可以安全删除 $2 的外壳
     }
     ;
 
@@ -489,7 +626,7 @@ attr_def_list:
 opt_null_def:
     /* empty */
     {
-      $$ = 1; // 默认为 1 (true)，即允许为 NULL，适配 mysql 的默认行为
+      $$ = 1; // 默认为 1，和 mysql 适配
     }
     | NULL_T
     {
@@ -885,6 +1022,13 @@ expression:
     | aggregate_expression {
       $$ = $1;
     }
+    | MATCH_T LBRACE expression RBRACE AGAINST_T LBRACE expression RBRACE
+    {
+      // 直接创建一个 ExprMatchAgainst 表达式对象 
+      $$ = new ExprMatchAgainst(unique_ptr<Expression>($3), unique_ptr<Expression>($7));
+      // 像其他表达式规则一样，设置位置信息
+      $$->set_name(token_name(sql_string, &@$));
+    }
     ;
 
 aggregate_expression:
@@ -909,6 +1053,10 @@ function_expression:
     | DATE_FORMAT LBRACE expression COMMA value RBRACE {
       // 去除格式字符串的引号
       $$ = create_function_expression(FunctionExpr::Type::DATE_FORMAT, $3, $5, sql_string, &@$);
+    }
+    | TOKENIZE_T LBRACE expression COMMA expression RBRACE {
+      $$ = new ExprTokenize(unique_ptr<Expression>($3), unique_ptr<Expression>($5));
+      $$->set_name(token_name(sql_string, &@$));
     }
     ;
 
@@ -1099,6 +1247,15 @@ condition:
       $$->comp = NOT_EXISTS_OP;
       $$->left_expr = nullptr;
       $$->right_expr = unique_ptr<Expression>(new UnboundSubQueryExpr($4));
+    }
+    // MATCH ... AGAINST ... 被视为一个返回布尔值的表达式
+    | MATCH_T LBRACE expression RBRACE AGAINST_T LBRACE expression RBRACE
+    {
+      $$ = new ConditionSqlNode;
+      $$->comp = NO_OP; // 标记这不是一个标准的比较
+      // 将 ExprMatchAgainst 作为左表达式
+      $$->left_expr = make_unique<ExprMatchAgainst>(unique_ptr<Expression>($3), unique_ptr<Expression>($7));
+      $$->right_expr = nullptr; // 右表达式为空
     }
     ;
 

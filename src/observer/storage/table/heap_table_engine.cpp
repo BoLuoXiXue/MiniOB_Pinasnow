@@ -13,6 +13,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/log/log.h"
 #include "storage/index/bplus_tree_index.h"
 #include "storage/common/meta_util.h"
+#include "storage/index/full_text_index.h" // 包含 FullTextIndex
 #include "storage/db/db.h"
 // 在 heap_table_engine.cpp 文件顶部添加 C++17 filesystem 头文件
 #include <filesystem>
@@ -47,9 +48,11 @@ RC HeapTableEngine::insert_record(Record &record)
     return rc;
   }
   
-  rc = insert_entry_of_indexes(record.data(), record.rid());
+  std::vector<int> doc_lengths;
+  rc = insert_entry_of_indexes(record.data(), record.rid(), doc_lengths);
   if (rc != RC::SUCCESS) {  // 可能出现了键值重复
-    RC rc2 = delete_entry_of_indexes(record.data(), record.rid(), false /*error_on_not_exists*/);
+    std::vector<int> rollback_doc_lengths; 
+    RC rc2 = delete_entry_of_indexes(record.data(), record.rid(), false /*error_on_not_exists*/, rollback_doc_lengths);
     if (rc2 != RC::SUCCESS) {
       LOG_ERROR("Failed to rollback index data when insert index entries failed. table name=%s, rc=%d:%s",
                 table_meta_->name(), rc2, strrc(rc2));
@@ -58,6 +61,21 @@ RC HeapTableEngine::insert_record(Record &record)
     if (rc2 != RC::SUCCESS) {
       LOG_PANIC("Failed to rollback record data when insert index entries failed. table name=%s, rc=%d:%s",
                 table_meta_->name(), rc2, strrc(rc2));
+    }
+  }
+
+  // 成功插入，更新元数据统计
+  if (rc == RC::SUCCESS) {
+    for (size_t i = 0; i < indexes_.size(); ++i) {
+      if (doc_lengths[i] > 0) {
+        const char* index_name = indexes_[i]->index_meta().name();
+        int doc_delta = 1;
+        int64_t token_delta = doc_lengths[i];
+        // 更新副本 A (TableMeta)
+        table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+        // 更新副本 B (Index* 对象)
+        indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
+      }
     }
   }
   return rc;
@@ -95,11 +113,23 @@ RC HeapTableEngine::get_record(const RID &rid, Record &record)
 RC HeapTableEngine::delete_record(const Record &record)
 {
   RC rc = RC::SUCCESS;
-  for (Index *index : indexes_) {
-    rc = index->delete_entry(record.data(), &record.rid());
-    ASSERT(RC::SUCCESS == rc, 
-           "failed to delete entry from index. table name=%s, index name=%s, rid=%s, rc=%s",
-           table_meta_->name(), index->index_meta().name(), record.rid().to_string().c_str(), strrc(rc));
+  std::vector<int> doc_lengths;
+  rc = delete_entry_of_indexes(record.data(), record.rid(), true, doc_lengths);
+  if (rc != RC::SUCCESS) {
+    return rc; // 删除索引失败，不继续删除数据
+  }
+
+  // 成功删除索引，更新元数据
+  for (size_t i = 0; i < indexes_.size(); ++i) {
+    if (doc_lengths[i] > 0) {
+      const char* index_name = indexes_[i]->index_meta().name();
+      int doc_delta = -1;
+      int64_t token_delta = -doc_lengths[i];
+      // 更新副本 A (TableMeta)
+      table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+      // 更新副本 B (Index* 对象)
+      indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
+    }
   }
   rc = record_handler_->delete_record(&record.rid());
   return rc;
@@ -125,7 +155,9 @@ RC HeapTableEngine::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadW
   return rc;
 }
 
-RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
+RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, 
+                                 const char *index_name, bool is_unique,
+                                 IndexMeta::IndexType index_type, const char *parser_name)
 {
   if (common::is_blank(index_name) || field_metas.empty()) {
     LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or field list is empty", table_meta_->name());
@@ -137,7 +169,8 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
       LOG_INFO("Invalid field meta when creating index. table=%s, index=%s", table_meta_->name(), index_name);
       return RC::INVALID_ARGUMENT;
     }
-    if (field_meta->type() == AttrType::TEXTS) {
+    // B+ 树索引不支持 TEXT
+    if (index_type == IndexMeta::IndexType::BTREE && field_meta->type() == AttrType::TEXTS) {
       LOG_INFO("Cannot create index on TEXT column. table=%s, field=%s", table_meta_->name(), field_meta->name());
       return RC::UNSUPPORTED;
     }
@@ -145,7 +178,7 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
 
   IndexMeta new_index_meta;
 
-  RC rc = new_index_meta.init(index_name, field_metas, is_unique);
+  RC rc = new_index_meta.init(index_name, field_metas, is_unique, index_type, parser_name);
   if (rc != RC::SUCCESS) {
     LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s", table_meta_->name(), index_name);
     return rc;
@@ -163,15 +196,34 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
     return names;
   };
 
-  BplusTreeIndex *index      = new BplusTreeIndex();
+  // --- 根据 index_type 实例化不同的索引类型 ---
+  Index          *index      = nullptr;
   string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
 
-  rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
-  if (rc != RC::SUCCESS) {
-    delete index;
-    LOG_ERROR("Failed to create bplus tree index. table=%s, index=%s, fields=%s, file=%s, rc=%d:%s",
-        table_meta_->name(), index_name, join_field_names().c_str(), index_file.c_str(), rc, strrc(rc));
-    return rc;
+  if (index_type == IndexMeta::IndexType::FULLTEXT) {
+    // 1. 创建全文索引
+    if (field_metas.size() != 1) {
+      LOG_WARN("FullText index only supports single column.", "table", table_meta_->name(), "index", index_name);
+      return RC::INVALID_ARGUMENT;
+    }
+    index = new FullTextIndex();
+    rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
+    if (rc != RC::SUCCESS) {
+      delete index;
+      LOG_ERROR("Failed to create full text index. table=%s, index=%s, file=%s, rc=%d:%s",
+          table_meta_->name(), index_name, index_file.c_str(), rc, strrc(rc));
+      return rc;
+    }
+  } else {
+    // 2. 创建 B+ 树索引 (原有逻辑)
+    index = new BplusTreeIndex();
+    rc = index->create(table_, index_file.c_str(), new_index_meta, field_metas);
+    if (rc != RC::SUCCESS) {
+      delete index;
+      LOG_ERROR("Failed to create bplus tree index. table=%s, index=%s, fields=%s, file=%s, rc=%d:%s",
+          table_meta_->name(), index_name, join_field_names().c_str(), index_file.c_str(), rc, strrc(rc));
+      return rc;
+    }
   }
 
   // 遍历当前的所有数据，插入这个索引
@@ -183,14 +235,21 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
     return rc;
   }
 
+  // --- BM25 统计 ---
+  uint64_t total_doc_count = 0;
+  uint64_t total_token_count = 0;
+
   Record record;
   while (OB_SUCC(rc = scanner->next(record))) {
-    rc = index->insert_entry(record.data(), &record.rid());
+    int docLength = 0;
+    rc = index->insert_entry(record.data(), &record.rid(), docLength);
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to insert record into index while creating index. table=%s, index=%s, rc=%s",
                table_meta_->name(), index_name, strrc(rc));
       return rc;
     }
+    total_doc_count++;
+    total_token_count += docLength;
   }
   if (RC::RECORD_EOF == rc) {
     rc = RC::SUCCESS;
@@ -206,6 +265,12 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta *> 
   indexes_.push_back(index);
 
   /// 接下来将这个索引放到表的元数据中
+  // --- 在元数据持久化之前，设置统计信息 ---
+  new_index_meta.set_doc_stats(total_doc_count, total_token_count);
+
+  // 同步更新 Index* (副本 B) 中的 IndexMeta
+  index->index_meta().set_doc_stats(total_doc_count, total_token_count);
+
   TableMeta new_table_meta(*table_meta_);
   rc = new_table_meta.add_index(new_index_meta);
   if (rc != RC::SUCCESS) {
@@ -341,11 +406,16 @@ RC HeapTableEngine::drop_index(Trx *trx, const char *index_name)
   return RC::SUCCESS;
 }
 
-RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
+RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid, std::vector<int>& doc_lengths)
 {
+  doc_lengths.clear();
+  doc_lengths.reserve(indexes_.size());
+
   RC rc = RC::SUCCESS;
   for (Index *index : indexes_) {
-    rc = index->insert_entry(record, &rid);
+    int docLength = 0;
+    rc = index->insert_entry(record, &rid, docLength);
+    doc_lengths.push_back(docLength);
     if (rc != RC::SUCCESS) {
       break;
     }
@@ -353,11 +423,16 @@ RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
   return rc;
 }
 
-RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, bool error_on_not_exists)
+RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, bool error_on_not_exists, std::vector<int>& doc_lengths)
 {
+  doc_lengths.clear();
+  doc_lengths.reserve(indexes_.size());
+
   RC rc = RC::SUCCESS;
   for (Index *index : indexes_) {
-    rc = index->delete_entry(record, &rid);
+    int docLength = 0;
+    rc = index->delete_entry(record, &rid, docLength);
+    doc_lengths.push_back(docLength);
     if (rc != RC::SUCCESS) {
       // 如果是因为索引条目不存在而失败
       if ((rc == RC::RECORD_NOT_EXIST || rc == RC::RECORD_INVALID_KEY) && !error_on_not_exists) {
@@ -473,8 +548,14 @@ RC HeapTableEngine::open()
       return RC::INTERNAL;
     }
 
-    BplusTreeIndex *index      = new BplusTreeIndex();
+    Index*          index      = nullptr;
     string          index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_meta->name());
+    
+    if (index_meta->index_type() == IndexMeta::IndexType::FULLTEXT) {
+        index = new FullTextIndex();
+    } else {
+        index = new BplusTreeIndex(); 
+    }
 
     rc = index->open(table_, index_file.c_str(), *index_meta, field_metas);
     if (rc != RC::SUCCESS) {
@@ -492,38 +573,57 @@ RC HeapTableEngine::open()
 
 RC HeapTableEngine::drop_physical_files()
 {
-  RC rc = RC::SUCCESS;
-  LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
+    RC rc = RC::SUCCESS;
+    LOG_INFO("Dropping physical files for heap table '%s'.", table_meta_->name());
 
-  // 1. 删除所有索引文件
-  for (Index *index : indexes_) {
-    string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index->index_meta().name());
-    if (std::filesystem::exists(index_file_path)) {
-      error_code ec;
-      std::filesystem::remove(std::filesystem::path(index_file_path), ec);
-      if (ec) {
-        LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
-        rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
-      } else {
-        LOG_INFO("Index file removed: %s", index_file_path.c_str());
-      }
+    // 步骤 1: 关闭所有索引文件的句柄
+    // 这将通过 BplusTreeIndex::~BplusTreeIndex() -> BplusTreeIndex::close() 
+    // -> BplusTreeHandler::close() -> DiskBufferPool::close_file() 
+    // 来释放文件句柄并从 BufferPoolManager 中注销。
+    for (Index *index : indexes_) {
+        delete index;
     }
-  }
+    indexes_.clear(); // 清空向量，因为指针已失效
 
-  // 2. 删除数据文件
-  string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
-  if (std::filesystem::exists(data_file_path)) {
-    error_code ec;
-    std::filesystem::remove(std::filesystem::path(data_file_path), ec);
-    if (ec) {
-      LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
-      rc = RC::FILE_REMOVE; // <--- 使用正确的错误码
-    } else {
-      LOG_INFO("Data file removed: %s", data_file_path.c_str());
+    // 步骤 2: 关闭数据文件的句柄
+    if (data_buffer_pool_) {
+        data_buffer_pool_->close_file();
+        data_buffer_pool_ = nullptr; // 防止在析构函数中二次关闭
     }
-  }
 
-  return rc;
+    // --- 现在所有文件句柄都已关闭，可以安全地删除文件 ---
+
+    // 步骤 3: 删除所有索引的物理文件
+    // 我们需要从元数据中获取索引信息，因为内存中的 Index 对象已被销毁
+    for (int i = 0; i < table_meta_->index_num(); ++i) {
+        const IndexMeta* index_meta = table_meta_->index(i);
+        string index_file_path = table_index_file(db_->path().c_str(), table_meta_->name(), index_meta->name());
+        if (std::filesystem::exists(index_file_path)) {
+            error_code ec;
+            std::filesystem::remove(std::filesystem::path(index_file_path), ec);
+            if (ec) {
+                LOG_ERROR("Failed to remove index file %s, error: %s", index_file_path.c_str(), ec.message().c_str());
+                rc = RC::FILE_REMOVE;
+            } else {
+                LOG_INFO("Index file removed: %s", index_file_path.c_str());
+            }
+        }
+    }
+
+    // 步骤 4: 删除数据文件
+    string data_file_path = table_data_file(db_->path().c_str(), table_meta_->name());
+    if (std::filesystem::exists(data_file_path)) {
+        error_code ec;
+        std::filesystem::remove(std::filesystem::path(data_file_path), ec);
+        if (ec) {
+            LOG_ERROR("Failed to remove data file %s, error: %s", data_file_path.c_str(), ec.message().c_str());
+            rc = RC::FILE_REMOVE;
+        } else {
+            LOG_INFO("Data file removed: %s", data_file_path.c_str());
+        }
+    }
+
+    return rc;
 }
 
 RC HeapTableEngine::update_record(const Record &old_record, Record &new_record, Trx *trx)
@@ -584,9 +684,12 @@ RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Recor
   // ===================== 阶段二：执行 (Execution) =====================
   
   // 步骤 1: 删除旧记录对应的所有索引条目。
-  rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false);
+  std::vector<int> old_doc_lengths;
+  rc = delete_entry_of_indexes(old_record.data(), old_record.rid(), false, old_doc_lengths);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to delete old index entries during update.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 注意：回滚删除的索引条目很困难，这里选择报错返回
+    // 理论上应该回滚...
     return rc;
   }
 
@@ -598,15 +701,34 @@ RC HeapTableEngine::update_record_with_trx(const Record &old_record, const Recor
   rc = update_record_inplace(record_for_update);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to perform in-place update after deleting index entries.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 严重错误：数据已更新但索引未更新。尝试回滚索引...
+    // (回滚 insert ... 理论上不可能失败)
+    std::vector<int> tmp_lengths;
+    insert_entry_of_indexes(old_record.data(), old_record.rid(), tmp_lengths);
     return rc;
   }
 
   // 步骤 3: 为新记录插入所有索引条目。
-  rc = insert_entry_of_indexes(new_record.data(), old_record.rid());
+  std::vector<int> new_doc_lengths;
+  rc = insert_entry_of_indexes(new_record.data(), old_record.rid(), new_doc_lengths);
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to insert new index entries after in-place update. This should not happen after pre-check.", "table", table_meta_->name(), "rc", strrc(rc));
+    // 严重错误：尝试回滚
+    // (省略... 理想情况下需要一个完整的2PC或回滚机制)
     return rc;
   }
+
+  // 步骤 4: 更新元数据统计
+  for (size_t i = 0; i < indexes_.size(); ++i) {
+      int64_t token_delta = static_cast<int64_t>(new_doc_lengths[i]) - static_cast<int64_t>(old_doc_lengths[i]);
+      const char* index_name = indexes_[i]->index_meta().name();
+      int doc_delta = 0; // 文档总数在 UPDATE 时不变
+
+      // 更新副本 A (TableMeta)
+      table_meta_->update_index_stats(index_name, doc_delta, token_delta);
+      // 更新副本 B (Index* 对象)
+      indexes_[i]->index_meta().update_doc_stats(doc_delta, token_delta);
+   }
 
   return RC::SUCCESS;
 }

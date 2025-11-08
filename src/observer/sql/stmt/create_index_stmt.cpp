@@ -64,10 +64,11 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
       return RC::SCHEMA_FIELD_NOT_EXIST;
     }
 
-    if (field_meta->type() == AttrType::TEXTS) {
-      LOG_WARN("cannot create index on TEXT column. db=%s, table=%s, field=%s",
-          db->name(), table_name, attr_name.c_str());
-      return RC::UNSUPPORTED;
+    // --- 修改：仅当不是 FULLTEXT 索引时才禁止 TEXT ---
+    if (field_meta->type() == AttrType::TEXTS && !create_index.is_fulltext) {
+      LOG_WARN("cannot create B-Tree index on TEXT column. Use FULLTEXT index instead. db=%s, table=%s, field=%s",
+           db->name(), table_name, attr_name.c_str());
+       return RC::UNSUPPORTED;
     }
 
     field_metas.push_back(field_meta);
@@ -85,6 +86,15 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
     return RC::SCHEMA_INDEX_NAME_REPEAT;
   }
 
-  stmt = new CreateIndexStmt(table, std::move(field_metas), create_index.index_name, create_index.is_unique);
+  // --- 修改：传递 FULLTEXT 标志和 parser ---
+  IndexMeta::IndexType index_type = create_index.is_fulltext ? 
+                                    IndexMeta::IndexType::FULLTEXT : 
+                                    IndexMeta::IndexType::BTREE;
+
+  stmt = new CreateIndexStmt(table, std::move(field_metas), 
+                             create_index.index_name, 
+                             create_index.is_unique,
+                             index_type,
+                             create_index.parser_name);
   return RC::SUCCESS;
 }

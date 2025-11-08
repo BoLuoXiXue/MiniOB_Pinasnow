@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <map>
 
 #include "common/lang/string.h"
 #include "common/log/log.h"
@@ -28,6 +29,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/trx/trx.h"
 #include "storage/clog/disk_log_handler.h"
 #include "storage/clog/integrated_log_replayer.h"
+#include "storage/record/record_scanner.h"
+#include "sql/stmt/alter_table_stmt.h"
 
 using namespace common;
 
@@ -184,7 +187,6 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
   return RC::SUCCESS;
 }
 
-// 这是 db.cpp 中 drop_table 函数的最终版本
 RC Db::drop_table(const char *table_name)
 {
   RC rc = RC::SUCCESS;
@@ -503,6 +505,395 @@ RC Db::init_dblwr_buffer()
   }
 
   return RC::SUCCESS;
+}
+
+RC Db::rename_table(const string &old_name, const string &new_name)
+{
+  // 如果相同，这是一个无操作 (no-op)，直接返回成功。
+  if (old_name == new_name) {
+    return RC::SUCCESS;
+  }
+
+  // 1. 检查旧表是否存在
+  Table *table = find_table(old_name.c_str());
+  if (nullptr == table) {
+    LOG_WARN("Table to rename not found: %s", old_name.c_str());
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  // 2. 检查新表名是否已存在
+  if (nullptr != find_table(new_name.c_str())) {
+    LOG_WARN("Target table name already exists: %s", new_name.c_str());
+    return RC::SCHEMA_TABLE_EXIST;
+  }
+
+  // 3. 调用 Table 对象的 rename 方法执行实际的文件操作和元数据修改
+  RC rc = table->rename(new_name);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to perform rename operation on table object '%s'", old_name.c_str());
+    // 此时可能处于中间状态，需要手动恢复
+    return rc;
+  }
+  
+  // 4. 更新 Db 内存中的 opened_tables_ 映射
+  opened_tables_.erase(old_name);
+  opened_tables_[new_name] = table;
+
+  LOG_INFO("Table '%s' successfully renamed to '%s'.", old_name.c_str(), new_name.c_str());
+  return RC::SUCCESS;
+}
+
+// 辅助函数：将旧记录转换为新记录格式
+static RC transform_record(const Record &old_record, Record &new_record,
+                           const TableMeta &old_meta, const TableMeta &new_meta,
+                           const std::map<string, string> &name_map,
+                           LobFileHandler *old_lob_handler,
+                           LobFileHandler *new_lob_handler) // 感知到 LOB 变化的处理
+{
+  // 1. 初始化新记录
+  RC rc = new_record.new_record(new_meta.record_size());
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+  // 2. 清零新记录（包括其空值位图）
+  memset(new_record.data(), 0, new_meta.record_size());
+
+  // 3. 创建新旧空值位图的访问器
+  int old_user_fields = old_meta.field_num() - old_meta.sys_field_num();
+  int new_user_fields = new_meta.field_num() - new_meta.sys_field_num();
+  
+  common::Bitmap old_null_bitmap(const_cast<char*>(old_record.data()), old_user_fields);
+  common::Bitmap new_null_bitmap(new_record.data(), new_user_fields);
+
+  // 4. 遍历旧表元数据 (跳过系统字段)
+  for (int i = old_meta.sys_field_num(); i < old_meta.field_num(); ++i) {
+    const FieldMeta* old_field = old_meta.field(i);
+    string old_name = old_field->name();
+    string target_name_in_new_meta;
+
+    // 5. 查找该字段在新表中的名称
+    auto it = name_map.find(old_name);
+    if (it != name_map.end()) {
+      // 这是一个 CHANGE COLUMN，使用新名称
+      target_name_in_new_meta = it->second;
+    } else {
+      // 这是一个普通字段
+      target_name_in_new_meta = old_name;
+    }
+
+    // 6. 在新元数据中查找该字段
+    const FieldMeta* new_field = new_meta.field(target_name_in_new_meta.c_str());
+
+    // 7. 执行迁移
+    if (new_field != nullptr) {
+      // 字段存在 (ADD/CHANGE/普通)
+      
+      // 8. 检查 NULL 值
+      bool is_null = false;
+      if (old_field->nullable()) {
+        is_null = old_null_bitmap.get_bit(old_field->field_id());
+      }
+
+      if (is_null) {
+        // 8a. 如果是 NULL，则在新位图中设置 NULL
+        new_null_bitmap.set_bit(new_field->field_id());
+      } 
+      else if (old_field->type() == AttrType::TEXTS) {
+        // 8b. LOB 处理逻辑
+        // 1. 从旧记录中获取旧的 LobRef
+        // (逻辑参考 tuple.h::cell_at )
+        const LobRef &old_lob_ref = *reinterpret_cast<const LobRef *>(old_record.data() + old_field->offset());
+
+        if (lob_ref_valid(old_lob_ref)) {
+          // 2. 从旧 LOB 文件中读取数据
+          vector<char> buffer(old_lob_ref.length);
+          rc = old_lob_handler->get_data(old_lob_ref.offset, old_lob_ref.length, buffer.data());
+          if (rc != RC::SUCCESS) return rc;
+
+          // 3. 将数据写入新 LOB 文件
+          int64_t new_offset = 0;
+          rc = new_lob_handler->insert_data(new_offset, old_lob_ref.length, buffer.data());
+          if (rc != RC::SUCCESS) return rc;
+
+          // 4. 将新的 LobRef 写入新记录
+          LobRef *new_lob_ref = reinterpret_cast<LobRef *>(new_record.data() + new_field->offset());
+          *new_lob_ref = make_lob_ref(new_offset, old_lob_ref.length);
+        } else {
+          // LOB 引用无效（例如空字符串），只需将 0 写入新 LOB 引用
+          LobRef *new_lob_ref = reinterpret_cast<LobRef *>(new_record.data() + new_field->offset());
+          *new_lob_ref = make_lob_ref(-1, 0);
+        }
+      } else {
+        // 8c. 如果非 NULL，则拷贝数据 (原逻辑)
+        // (不需要清除新位图的位，因为它在 memset 时已为 0)
+        memcpy(new_record.data() + new_field->offset(),
+              old_record.data() + old_field->offset(),
+              old_field->len()); // 长度使用 old_field，因为类型不变
+      }
+    }
+    // else:
+    // 字段在 new_meta 中不存在，说明这是一个 DROP COLUMN 操作，
+    // 什么也不做，数据被自然丢弃。
+  }
+
+  // 9. 处理 ADD COLUMN
+  // 我们需要遍历新表，如果某个字段在旧表中不存在，
+  // 且它允许为NULL (来自 yacc 的 $$ = 1)，应将其默认值设为NULL。
+  for (int i = new_meta.sys_field_num(); i < new_meta.field_num(); ++i) {
+    const FieldMeta* new_field = new_meta.field(i);
+    string new_name = new_field->name();
+    
+    // 查找这个新字段是否来自旧表 (处理 CHANGE COLUMN)
+    string old_name_to_find = new_name;
+    for (const auto& pair : name_map) {
+      if (pair.second == new_name) {
+        old_name_to_find = pair.first;
+        break;
+      }
+    }
+    
+    const FieldMeta* old_field = old_meta.field(old_name_to_find.c_str());
+    
+    if (old_field == nullptr) {
+      // 这是一个新字段 (ADD COLUMN)
+      // 它的数据已在 memset 时被清零。
+      // 我们检查它是否允许为 NULL（现在默认为 true）。
+      if (new_field->nullable()) {
+        // 设置空值位图的对应位为 1
+        LOG_INFO("transform_record: ADD COLUMN '%s'. Setting bit for field_id=%d", 
+                 new_field->name(), new_field->field_id());
+        new_null_bitmap.set_bit(new_field->field_id());
+      }
+    }
+  }
+  return RC::SUCCESS;
+}
+
+std::map<string, string> column_name_map;
+
+RC Db::alter_table(const AlterTableStmt &stmt)
+{
+    RC rc = RC::SUCCESS;  
+    const string &table_name = stmt.get_table_name();
+
+    // 1. 查找原始表
+    Table *old_table = find_table(table_name.c_str());
+    if (nullptr == old_table) {
+        LOG_WARN("Table to alter not found", "table", table_name.c_str());
+        return RC::SCHEMA_TABLE_NOT_EXIST;
+    }
+
+    // 2. 创建一份新的元数据副本，并在其上执行修改
+    TableMeta new_meta = old_table->table_meta();
+    switch (stmt.get_alter_type()) {
+        case AlterTableStmt::ADD_COLUMN:
+            rc = new_meta.add_column(*stmt.get_attr_info());
+            break;
+        case AlterTableStmt::DROP_COLUMN:
+            rc = new_meta.drop_column(stmt.get_column_name());
+            break;
+        case AlterTableStmt::CHANGE_COLUMN:
+            rc = new_meta.change_column(stmt.get_column_name(), stmt.get_new_column_name(), *stmt.get_attr_info());
+            column_name_map[stmt.get_column_name()] = stmt.get_new_column_name();
+            break;
+        case AlterTableStmt::ADD_INDEX: {
+            // --- 处理 ADD INDEX / ADD FULLTEXT INDEX ---
+            const auto& col_names = stmt.get_index_columns();
+            std::vector<const FieldMeta *> field_metas;
+            field_metas.reserve(col_names.size());
+
+            for (const string& col_name : col_names) {
+                const FieldMeta* field = old_table->table_meta().field(col_name.c_str());
+                if (field == nullptr) {
+                    LOG_WARN("Column not found for index", "table", table_name.c_str(), "column", col_name.c_str());
+                    return RC::SCHEMA_FIELD_MISSING;
+                }
+                field_metas.push_back(field);
+            }
+
+            // 调用 table->create_index，它会转发到 heap_table_engine 
+            rc = old_table->create_index(
+                            nullptr, // TODO: 事务支持
+                            field_metas,
+                            stmt.get_index_name().c_str(),
+                            stmt.is_unique(),
+                            stmt.get_index_type(),
+                            stmt.get_parser_name().c_str()
+            );
+            
+            // create_index 内部已经处理了元数据持久化
+            // 所以这里我们不需要执行下面的影子表逻辑。
+            return rc; // 直接返回
+        }
+        default:
+            return RC::INVALID_ARGUMENT;
+    }
+    if (rc != RC::SUCCESS) return rc;
+
+    // 3. 创建影子表
+    string temp_table_name = table_name + "__alter_temp";
+    // 确保临时表不存在
+    if (find_table(temp_table_name.c_str()) != nullptr) {
+        drop_table(temp_table_name.c_str());
+    }
+
+    // 使用新的元数据创建影子表
+    // 这里需要手动构造 AttrInfoSqlNode 列表
+    vector<AttrInfoSqlNode> new_attrs;
+    for(int i = new_meta.sys_field_num(); i < new_meta.field_num(); ++i) {
+        const FieldMeta* fm = new_meta.field(i);
+        new_attrs.push_back({fm->type(), fm->name(), (size_t)fm->len()});
+    }
+
+    // 注意：create_table 会创建物理文件并将其加入 opened_tables_
+    rc = create_table(temp_table_name.c_str(), new_attrs, new_meta.primary_keys(), new_meta.storage_format());
+    if (rc != RC::SUCCESS) {
+        LOG_ERROR("Failed to create shadow table for ALTER.", "table", temp_table_name.c_str());
+        return rc;
+    }
+    Table *shadow_table = find_table(temp_table_name.c_str());
+
+    // 4. 迁移数据
+    RecordScanner *scanner = nullptr;
+    rc = old_table->get_record_scanner(scanner, nullptr, ReadWriteMode::READ_ONLY);
+    if (rc != RC::SUCCESS) {
+        LOG_ERROR("Failed to get record scanner for old table.", "table", table_name.c_str());
+        drop_table(temp_table_name.c_str());
+        return rc;
+    }
+
+    Record old_record, new_record;
+    while ((rc = scanner->next(old_record)) == RC::SUCCESS) {
+        // rc = transform_record(old_record, new_record, old_table->table_meta(), new_meta);
+        rc = transform_record(old_record, 
+                              new_record, 
+                              old_table->table_meta(), 
+                              shadow_table->table_meta(), column_name_map,
+                              old_table->lob_handler(),
+                              shadow_table->lob_handler());
+        if (rc != RC::SUCCESS) break;
+        
+        // 调用影子表的 insert_record
+        rc = shadow_table->insert_record(new_record);
+        if (rc != RC::SUCCESS) break;
+    }
+    scanner->close_scan();
+    delete scanner;
+
+    if (rc != RC::SUCCESS && rc != RC::RECORD_EOF) {
+        LOG_ERROR("Failed during data migration for ALTER.", "rc", strrc(rc));
+        drop_table(temp_table_name.c_str());
+        return rc;
+    }
+
+    rc = RC::SUCCESS;
+
+    // 5. 为影子表重建索引
+    // 必须从 shadow_table 持久化的元数据中获取指针，
+    // 而不是从 Db::alter_table 的局部栈变量 new_meta 中获取。
+    const TableMeta& persistent_meta = shadow_table->table_meta();
+
+    for (int i = 0; i < persistent_meta.index_num(); ++i) {
+        const IndexMeta* index_meta = persistent_meta.index(i);
+
+        // 兼容 create_index 的签名
+        std::vector<const FieldMeta *> field_metas_for_index;
+        
+        // (逻辑来自 bplus_tree_index.cpp:open())
+        const auto &indexed_fields = index_meta->fields();
+        if (indexed_fields.empty()) {
+            // 兼容旧的单字段索引
+             const FieldMeta* field_meta = persistent_meta.field(index_meta->field());
+             if (field_meta == nullptr) {
+                 LOG_ERROR("Invalid index meta, field not found.", "index", index_meta->name());
+                 rc = RC::INTERNAL;
+                 break;
+             }
+             field_metas_for_index.push_back(field_meta);
+        } else {
+            field_metas_for_index.reserve(indexed_fields.size());
+            for (const std::string &field_name : indexed_fields) {
+                const FieldMeta *field_meta = persistent_meta.field(field_name.c_str());
+                if (field_meta == nullptr) {
+                    LOG_ERROR("Invalid index meta, field not found.", "index", index_meta->name(), "field", field_name.c_str());
+                    rc = RC::INTERNAL;
+                    break;
+                }
+                field_metas_for_index.push_back(field_meta);
+            }
+        }
+        if (rc != RC::SUCCESS) break;
+
+        rc = shadow_table->create_index(nullptr, 
+                                        field_metas_for_index, 
+                                        index_meta->name(), 
+                                        index_meta->is_unique(), 
+                                        stmt.get_index_type(),
+                                        stmt.get_parser_name().c_str()); 
+        
+        if (rc != RC::SUCCESS) {
+            LOG_ERROR("Failed to rebuild index on shadow table.", "index", index_meta->name());
+            break; 
+        }
+    }
+    
+    // 检查重建索引循环是否出错
+    if (rc != RC::SUCCESS) {
+        drop_table(temp_table_name.c_str());
+        return rc;
+    }
+
+    // 6. 切换阶段：采用“先销毁，后上位”的策略
+
+    // 6a. 从 opened_tables_ 中移除旧表条目，以便后续的 delete old_table
+    opened_tables_.erase(table_name);
+    
+    // 6b. 删除旧表的物理文件 (.data, .table, .index 等)
+    rc = old_table->drop_physical_files();
+    if (rc != RC::SUCCESS) {
+         LOG_PANIC("Failed to drop old physical files, table is in inconsistent state!", "table", table_name.c_str());
+         // 即使失败，也要尝试清理内存
+         delete old_table;
+         return rc;
+    }
+    
+    // 6c. 删除旧表的内存对象 (Table, TableEngine, DiskBufferPool)，并从 BPM 中注销
+    delete old_table;
+    old_table = nullptr;
+
+    // 6d. 将影子表的物理文件重命名为原表名
+    rc = shadow_table->rename(table_name);
+    if (rc != RC::SUCCESS) {
+        LOG_PANIC("Failed to rename shadow table, table is in inconsistent state!", "table", table_name.c_str());
+        // 此时旧表已不存在，但新表也未就位，处于严重不一致状态
+        return rc;
+    }
+
+    // 6e. 同步更新缓冲池管理器的状态
+    string temp_data_file = table_data_file(path_.c_str(), temp_table_name.c_str());
+    string new_data_file = table_data_file(path_.c_str(), table_name.c_str());
+    buffer_pool_manager_->rename_file(temp_data_file.c_str(), new_data_file.c_str());
+    // 遍历新表（即原来的影子表）的所有索引
+    const TableMeta& shadow_table_meta = shadow_table->table_meta();
+    for (int i = 0; i < shadow_table_meta.index_num(); ++i) {
+        const IndexMeta* index_meta = shadow_table_meta.index(i);
+        
+        // 构建临时索引文件名和新的索引文件名
+        string temp_index_file = table_index_file(path_.c_str(), temp_table_name.c_str(), index_meta->name());
+        string new_index_file = table_index_file(path_.c_str(), table_name.c_str(), index_meta->name());
+        
+        // 通知 BufferPoolManager 更新其内部状态
+        buffer_pool_manager_->rename_file(temp_index_file.c_str(), new_index_file.c_str());
+    }
+
+    // 7. 更新内存状态
+    // a. 从 opened_tables_ 中移除影子表的临时条目
+    opened_tables_.erase(temp_table_name);
+    // b. 将原表名指向新的 Table 对象 (即原来的 shadow_table)
+    opened_tables_[table_name] = shadow_table;
+
+    LOG_INFO("Table successfully altered.", "table", table_name.c_str());
+    return RC::SUCCESS;
 }
 
 LogHandler        &Db::log_handler() { return *log_handler_; }

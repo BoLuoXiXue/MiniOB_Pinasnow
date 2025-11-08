@@ -32,6 +32,7 @@ class LogHandler;
 class BufferPoolManager;
 class TrxKit;
 class SelectStmt;
+class AlterTableStmt;
 
 /**
  * @brief 一个DB实例负责管理一批表
@@ -71,6 +72,10 @@ public:
    */
   RC create_table(const char *table_name, span<const AttrInfoSqlNode> attributes, const vector<string> &primary_keys,
       const StorageFormat storage_format = StorageFormat::ROW_FORMAT);
+
+  RC rename_table(const string &old_name, const string &new_name);
+
+  RC alter_table(const AlterTableStmt &stmt);
 
   /**
    * @brief 删除一个表

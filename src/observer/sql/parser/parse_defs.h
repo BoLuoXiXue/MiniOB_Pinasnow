@@ -218,7 +218,7 @@ struct AttrInfoSqlNode
   AttrType type;    ///< Type of attribute
   string   name;    ///< Attribute name
   size_t   length;  ///< Length of attribute
-  bool     nullable = false;///< 是否可以为空
+  bool     nullable = true;///< 是否可以为空 // 暂时设置为 true
 };
 
 /**
@@ -269,6 +269,35 @@ struct DropViewSqlNode
 };
 
 /**
+ * @brief 描述一个alter table语句
+ * @ingroup SQLParser
+ */
+struct AlterTableSqlNode
+{
+  enum AlterType {
+    RENAME_TABLE,
+    ADD_COLUMN,
+    DROP_COLUMN,
+    CHANGE_COLUMN,
+    ADD_INDEX // 新增 Alter 类型
+  };
+
+  AlterType type;
+  string relation_name;
+  string new_relation_name; // for RENAME TO
+  string column_name;       // for DROP COLUMN, CHANGE COLUMN (old name)
+  string new_column_name;   // for CHANGE COLUMN (new name)
+  unique_ptr<AttrInfoSqlNode> attr_info; // for ADD COLUMN, CHANGE COLUMN
+
+  // --- ADD INDEX 字段 ---
+  string index_name;      // for ADD INDEX
+  bool is_unique = false; // for ADD INDEX
+  vector<string> index_columns; // for ADD INDEX
+  bool is_fulltext = false; // for ADD INDEX
+  string parser_name;   // for ADD FULLTEXT INDEX
+};
+
+/**
  * @brief 描述一个analyze table语句
  * @ingroup SQLParser
  */
@@ -289,6 +318,10 @@ struct CreateIndexSqlNode
   string        relation_name;    ///< Relation name
   vector<string> attribute_names; ///< Attribute names (one or many)
   bool          is_unique = false; ///< Whether this is a unique index
+
+  // --- FULLTEXT 字段 ---
+  bool   is_fulltext = false;
+  string parser_name;
 };
 
 /**
@@ -389,6 +422,7 @@ enum SqlCommandFlag
   SCF_CREATE_VIEW,
   SCF_DROP_TABLE,
   SCF_DROP_VIEW,
+  SCF_ALTER_TABLE,
   SCF_ANALYZE_TABLE,
   SCF_CREATE_INDEX,
   SCF_DROP_INDEX,
@@ -424,6 +458,7 @@ public:
   CreateViewSqlNode   create_view;
   DropTableSqlNode    drop_table;
   DropViewSqlNode     drop_view;
+  AlterTableSqlNode   alter_table;
   AnalyzeTableSqlNode analyze_table;
   CreateIndexSqlNode  create_index;
   DropIndexSqlNode    drop_index;

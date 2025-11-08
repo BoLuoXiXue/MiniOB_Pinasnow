@@ -24,6 +24,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/drop_table_stmt.h"
 #include "sql/stmt/drop_view_stmt.h"
 #include "sql/stmt/desc_table_stmt.h"
+#include "sql/stmt/alter_table_stmt.h"
 #include "sql/stmt/exit_stmt.h"
 #include "sql/stmt/explain_stmt.h"
 #include "sql/stmt/help_stmt.h"
@@ -44,6 +45,7 @@ bool stmt_type_ddl(StmtType type)
     case StmtType::CREATE_VIEW:
     case StmtType::DROP_TABLE:
     case StmtType::DROP_VIEW:
+    case StmtType::ALTER_TABLE:
     case StmtType::DROP_INDEX:
     case StmtType::CREATE_INDEX: {
       return true;
@@ -93,14 +95,16 @@ RC Stmt::create_stmt(Db *db, ParsedSqlNode &sql_node, Stmt *&stmt)
     case SCF_CREATE_VIEW: {
       return CreateViewStmt::create(db, sql_node.create_view, stmt);
     }
-
-    // 新增 DROP TABLE 处理分支
     case SCF_DROP_TABLE: {
       return DropTableStmt::create(db, sql_node.drop_table, stmt);
     }
 
     case SCF_DROP_VIEW: {
       return DropViewStmt::create(db, sql_node.drop_view, stmt);
+    }
+
+    case SCF_ALTER_TABLE: {
+      return AlterTableStmt::create(db, sql_node.alter_table, stmt);
     }
 
     case SCF_DESC_TABLE: {

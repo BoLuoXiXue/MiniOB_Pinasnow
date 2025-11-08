@@ -39,8 +39,8 @@ public:
     const std::vector<const FieldMeta *> &field_metas) override;
   RC close();
 
-  RC insert_entry(const char *record, const RID *rid) override;
-  RC delete_entry(const char *record, const RID *rid) override;
+  RC insert_entry(const char *record, const RID *rid, int &docLength) override;
+  RC delete_entry(const char *record, const RID *rid, int &docLength) override;
   RC get_entry(const char *key, int key_len, std::list<RID> &rids) override;
 
   RC check_unique_conflict(const Record &new_record, const Record &old_record) override;

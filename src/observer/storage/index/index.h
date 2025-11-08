@@ -59,6 +59,12 @@ public:
   virtual bool is_vector_index() { return false; }
 
   const IndexMeta &index_meta() const { return index_meta_; }
+
+  /**
+   * @brief 获取可修改的索引元数据 (用于更新统计信息等)
+   */
+  IndexMeta &index_meta() { return index_meta_; }
+  
   const std::vector<const FieldMeta *> &field_metas() const { return field_metas_; }
 
   /**
@@ -67,7 +73,9 @@ public:
    * @param record 插入的记录，当前假设记录是定长的
    * @param[out] rid    插入的记录的位置
    */
-  virtual RC insert_entry(const char *record, const RID *rid) = 0;
+  // virtual RC insert_entry(const char *record, const RID *rid) = 0;
+  // 添加 docLength (词元数量) 作为 out-param
+  virtual RC insert_entry(const char *record, const RID *rid, int &docLength) = 0;
 
   /**
    * @brief 删除一条数据
@@ -75,7 +83,9 @@ public:
    * @param record 删除的记录，当前假设记录是定长的
    * @param[in] rid   删除的记录的位置
    */
-  virtual RC delete_entry(const char *record, const RID *rid) = 0;
+  // virtual RC delete_entry(const char *record, const RID *rid) = 0;
+  // 添加 docLength (词元数量) 作为 out-param
+  virtual RC delete_entry(const char *record, const RID *rid, int &docLength) = 0;
 
   /**
    * @brief 创建一个索引数据的扫描器

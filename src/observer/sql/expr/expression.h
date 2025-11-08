@@ -21,6 +21,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/field/field.h"
 #include "sql/expr/aggregator.h"
 #include "storage/common/chunk.h"
+#include "sql/parser/parse_defs.h"
+#include "storage/common/chunk.h"
 
 class Tuple;
 class View;
@@ -41,6 +43,8 @@ enum class ExprType
   UNBOUND_FIELD,        ///< 未绑定的字段，需要在resolver阶段解析为FieldExpr
   UNBOUND_AGGREGATION,  ///< 未绑定的聚合函数，需要在resolver阶段解析为AggregateExpr
   UNBOUND_SUBQUERY,     ///< 未绑定的子查询表达式，需要在resolver阶段解析为 SubQueryExpr
+  MATCH_AGAINST,        ///< MATCH(...) AGAINST(...) 表达式
+  TOKENIZE,             ///< TOKENIZE(expr, expr) 函数表达式
 
   FIELD,        ///< 字段。在实际执行时，根据行数据内容提取对应字段的值
   VALUE,        ///< 常量值

@@ -362,9 +362,16 @@ RC Table::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode m
   return engine_->get_chunk_scanner(scanner, trx, mode);
 }
 
-RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
+// RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique)
+// {
+//   return engine_->create_index(trx, field_metas, index_name, is_unique);
+// }
+
+RC Table::create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, 
+                       const char *index_name, bool is_unique,
+                       IndexMeta::IndexType index_type = IndexMeta::IndexType::BTREE, const char *parser_name = "")
 {
-  return engine_->create_index(trx, field_metas, index_name, is_unique);
+  return engine_->create_index(trx, field_metas, index_name, is_unique, index_type, parser_name);
 }
 
 RC Table::drop_index(Trx *trx, const char *index_name)
@@ -591,5 +598,105 @@ RC Table::check_insert_fields(const vector<string> &field_names) const
     }
   }
   
+  return RC::SUCCESS;
+}
+RC Table::rename(const string &new_name)
+{
+  string old_name_str = name();
+  string base_dir_str = db_->path(); // 创建一个 base_dir 的本地副本
+  const char* old_name = old_name_str.c_str();
+  const char* base_dir = base_dir_str.c_str();
+  
+  error_code ec;
+
+  // 1. 生成新旧文件名
+  string old_meta_file = table_meta_file(base_dir, old_name);
+  string new_meta_file = table_meta_file(base_dir, new_name.c_str());
+
+  string old_data_file = table_data_file(base_dir, old_name);
+  string new_data_file = table_data_file(base_dir, new_name.c_str());
+
+  string old_lob_file = table_lob_file(base_dir, old_name);
+  string new_lob_file = table_lob_file(base_dir, new_name.c_str());
+
+  // 2. 重命名数据文件 (.data)
+  std::filesystem::rename(old_data_file, new_data_file, ec);
+  if (ec) {
+    LOG_ERROR("Failed to rename table data file from %s to %s, error: %s",
+              old_data_file.c_str(), new_data_file.c_str(), ec.message().c_str());
+    return RC::IOERR_WRITE;
+  }
+  LOG_INFO("Table data file renamed to: %s", new_data_file.c_str());
+  
+  // 3. 重命名所有索引文件 (.index)
+  for (int i = 0; i < table_meta_.index_num(); ++i) {
+    const IndexMeta* index_meta = table_meta_.index(i);
+    string old_index_file = table_index_file(base_dir, old_name, index_meta->name());
+    string new_index_file = table_index_file(base_dir, new_name.c_str(), index_meta->name());
+    
+    std::filesystem::rename(old_index_file, new_index_file, ec);
+    if (ec) {
+      LOG_ERROR("Failed to rename index file from %s to %s, error: %s",
+                old_index_file.c_str(), new_index_file.c_str(), ec.message().c_str());
+      return RC::IOERR_WRITE;
+    }
+    LOG_INFO("Index file renamed to: %s", new_index_file.c_str());
+  }
+
+  // 4. 重命名 LOB 文件 (.lob)
+  if (std::filesystem::exists(old_lob_file)) {
+      // 4a. 关闭当前 LOB 句柄
+      if (lob_handler_ != nullptr) {
+          lob_handler_->close_file();
+      }
+      
+      // 4b. 重命名物理文件
+      std::filesystem::rename(old_lob_file, new_lob_file, ec);
+      if (ec) {
+          LOG_ERROR("Failed to rename table lob file from %s to %s, error: %s",
+                    old_lob_file.c_str(), new_lob_file.c_str(), ec.message().c_str());
+          // 注意：此时 LOB 句柄已关闭，但文件未重命名，状态不一致
+          // 尝试重新打开旧文件句柄
+          if (lob_handler_ != nullptr) lob_handler_->open_file(old_lob_file.c_str());
+          return RC::IOERR_WRITE;
+      }
+      
+      // 4c. 销毁旧的 handler，创建一个新的 handler
+      // 这是为了绕过 PersistHandler  的 FILE_BOUND  限制
+      if (lob_handler_ != nullptr) {
+          delete lob_handler_;
+      }
+      lob_handler_ = new LobFileHandler();
+      
+      RC rc = lob_handler_->open_file(new_lob_file.c_str());
+      if (rc != RC::SUCCESS) {
+          LOG_ERROR("Failed to re-open lob handler for new file %s", new_lob_file.c_str());
+          return rc;
+      }
+      LOG_INFO("Table lob file renamed to: %s", new_lob_file.c_str());
+  }
+
+  // 5. 更新内存中的 TableMeta 对象
+  table_meta_.set_name(new_name);
+
+  // 6. 将更新后的元数据写入新的元数据文件 (.table)
+  fstream fs;
+  fs.open(old_meta_file, ios_base::out | ios_base::binary | ios_base::trunc);
+  if (!fs.is_open()) {
+      LOG_ERROR("Failed to open meta file for write during rename: %s", old_meta_file.c_str());
+      return RC::IOERR_OPEN;
+  }
+  table_meta_.serialize(fs);
+  fs.close();
+
+  // 7. 最后重命名元数据文件 (.table)
+  std::filesystem::rename(old_meta_file, new_meta_file, ec);
+  if (ec) {
+      LOG_ERROR("Failed to rename table meta file from %s to %s, error: %s",
+                old_meta_file.c_str(), new_meta_file.c_str(), ec.message().c_str());
+      return RC::IOERR_WRITE;
+  }
+  LOG_INFO("Table meta file renamed to: %s", new_meta_file.c_str());
+
   return RC::SUCCESS;
 }

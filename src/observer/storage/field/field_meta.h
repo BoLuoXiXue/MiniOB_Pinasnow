@@ -36,6 +36,9 @@ public:
   // 初始化表元数据，在创建 FieldMeta 对象后调用填充值
   RC init(const char *name, AttrType attr_type, int attr_offset, int attr_len, bool visible, int field_id, bool nullable = false);
 
+  void set_offset(int offset);
+  void set_name(const string &new_name);
+
 public:
   const char *name() const;
   AttrType    type() const;

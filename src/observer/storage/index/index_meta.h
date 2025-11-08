@@ -35,10 +35,21 @@ class Value;
 class IndexMeta
 {
 public:
+  // 定义索引类型
+  enum class IndexType {
+    BTREE,
+    FULLTEXT
+  };
+
   IndexMeta() = default;
 
-  RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false);
+  // RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false);
+  // 更新 init 签名以包含新类型
+  RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique = false,
+          IndexType index_type = IndexType::BTREE, const char *parser_name = "");
   RC init(const char *name, const FieldMeta &field, bool is_unique = false);
+  RC init(const char *name, const FieldMeta &field);
+  // void set_field(const string &new_field_name);
 
 public:
   const char *name() const;
@@ -46,6 +57,17 @@ public:
   const std::vector<std::string> &fields() const { return fields_; }
   int field_count() const { return static_cast<int>(fields_.size()); }
   bool is_unique() const { return is_unique_; }
+  IndexType index_type() const { return index_type_; }
+  const string& parser_name() const { return parser_name_; }
+
+  // --- BM25 统计信息 ---
+  uint64_t get_total_doc_count() const { return total_doc_count_; }
+  double get_avg_doc_length() const;
+  void set_doc_stats(uint64_t total_docs, uint64_t total_tokens);
+  void update_doc_stats(int doc_delta, int64_t token_delta);
+  
+  // 用于alter table 修改字段名时同步修改索引元数据
+  void rename_field(const string &old_name, const string &new_name);
 
   void desc(ostream &os) const;
 
@@ -57,4 +79,10 @@ protected:
   string                  name_;    // index's name
   std::vector<std::string> fields_; // ordered list of field names
   bool                    is_unique_ = false; // whether this is a unique index
+  IndexType               index_type_ = IndexType::BTREE; // 索引类型
+  string                  parser_name_; // 解析器名称 (e.g., "jieba")
+
+  // --- BM25 统计字段 ---
+  uint64_t total_doc_count_ = 0;   // (N) 总文档数
+  uint64_t total_token_count_ = 0; // (Sum of |D|) 用于计算 avgdl
 };

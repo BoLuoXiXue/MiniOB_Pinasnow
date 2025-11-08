@@ -120,8 +120,9 @@ void Value::set_data(char *data, int length)
       set_string(data, length);
     } break;
     case AttrType::TEXTS: {
-      const string_t *text = reinterpret_cast<const string_t *>(data);
-      set_text(text->data(), text->size());
+      // const string_t *text = reinterpret_cast<const string_t *>(data);
+      // set_text(text->data(), text->size());
+      set_text(data, length);
     } break;
     case AttrType::INTS: {
       value_.int_value_ = *(int *)data;

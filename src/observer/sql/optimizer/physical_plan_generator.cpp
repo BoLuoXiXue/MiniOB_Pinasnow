@@ -26,6 +26,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/group_by_vec_physical_operator.h"
 #include "sql/operator/hash_join_physical_operator.h"
 #include "sql/operator/index_scan_physical_operator.h"
+#include "sql/operator/full_text_index_scan_operator.h"
 #include "sql/operator/insert_logical_operator.h"
 #include "sql/operator/insert_physical_operator.h"
 #include "sql/operator/update_logical_operator.h" // <-- 新增
@@ -148,12 +149,74 @@ RC PhysicalPlanGenerator::create_vec(LogicalOperator &logical_operator, unique_p
 
 RC PhysicalPlanGenerator::create_plan(TableGetLogicalOperator &table_get_oper, unique_ptr<PhysicalOperator> &oper, Session* session)
 {
-  vector<unique_ptr<Expression>> &predicates = table_get_oper.predicates();
+  // vector<unique_ptr<Expression>> &predicates = table_get_oper.predicates();
+  vector<unique_ptr<Expression>> predicates = std::move(table_get_oper.predicates());
   // 看看是否有可以用于索引查找的表达式
   Table *table = table_get_oper.table();
 
   Index     *index      = nullptr;
   ValueExpr *value_expr = nullptr;
+  // --- 全文索引检查 ---
+  // 遍历谓词，查找 MATCH...AGAINST 表达式
+  unique_ptr<ExprMatchAgainst> match_expr = nullptr;
+  // size_t match_expr_idx = -1;
+  
+  // 原有的 循环逻辑无法处理 `MATCH(...) > 0` 这种 COMPARISON 表达式。
+  // 修改
+  for (size_t i = 0; i < predicates.size(); ++i) {
+    Expression* pred = predicates[i].get();
+    ExprMatchAgainst* found_match_expr = nullptr;
+
+    // 检查谓词是否为 `COMPARISON` 类型
+    if (pred->type() == ExprType::COMPARISON) {
+      auto* comp_expr = static_cast<ComparisonExpr*>(pred);
+
+      // 检查比较的左侧是否为 MATCH 表达式
+      if (comp_expr->left()->type() == ExprType::MATCH_AGAINST) {
+        found_match_expr = static_cast<ExprMatchAgainst*>(comp_expr->left().get());
+      } 
+      // 检查比较的右侧是否为 MATCH 表达式
+      else if (comp_expr->right()->type() == ExprType::MATCH_AGAINST) {
+        found_match_expr = static_cast<ExprMatchAgainst*>(comp_expr->right().get());
+      }
+    }
+
+    // 如果在 COMPARISON 中找到了 MATCH 表达式
+    if (found_match_expr != nullptr) {
+      // 找到了 MATCH 表达式, 尝试查找对应的 FullTextIndex
+      FieldExpr* col_expr = static_cast<FieldExpr*>(found_match_expr->column_expr().get());
+      Index* fts_index = table->find_index_by_field(col_expr->field_name()); //
+
+      if (fts_index != nullptr && fts_index->index_meta().index_type() == IndexMeta::IndexType::FULLTEXT) {
+        LOG_TRACE("use full text index scan");
+
+        // 确认使用 FTS，我们必须 "窃取" ExprMatchAgainst
+        // 并销毁外层的 ComparisonExpr
+        auto* comp_expr = static_cast<ComparisonExpr*>(predicates[i].release());
+        if (comp_expr->left()->type() == ExprType::MATCH_AGAINST) {
+          match_expr.reset(static_cast<ExprMatchAgainst*>(comp_expr->left().release()));
+        } else {
+          match_expr.reset(static_cast<ExprMatchAgainst*>(comp_expr->right().release()));
+        }
+        delete comp_expr; // 删除空的 ComparisonExpr 壳
+
+        // 从谓词列表中移除该表达式
+        predicates.erase(predicates.begin() + i);
+
+        auto fts_scan_op = new FullTextIndexScanOperator(table, static_cast<FullTextIndex*>(fts_index),
+                                                        table_get_oper.read_write_mode(), std::move(match_expr));
+        fts_scan_op->set_predicates(std::move(predicates));
+        oper = unique_ptr<PhysicalOperator>(fts_scan_op);
+        return RC::SUCCESS;
+      }
+      // 如果找到了 MATCH 但没有 FTS 索引，我们什么也不做。
+      // 谓词 (e.g., MATCH(...) > 0) 仍保留在列表中，
+      // 它将在 TableScan 中被评估（并返回 0.0f）。
+    }
+  }
+
+  // 如果我们走到了这里，说明没有使用 FTS 索引。
+  // 现在检查 B-Tree 索引（原有逻辑）
   for (auto &expr : predicates) {
     if (expr->type() == ExprType::COMPARISON) {
       auto comparison_expr = static_cast<ComparisonExpr *>(expr.get());

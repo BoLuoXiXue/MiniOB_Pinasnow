@@ -22,6 +22,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/span.h"
 #include "common/lang/functional.h"
 #include "sql/stmt/update_stmt.h"
+#include "storage/index/index_meta.h" // 包含 IndexType
 #include <vector>
 
 struct RID;
@@ -71,6 +72,8 @@ public:
    */
   RC open(Db *db, const char *meta_file, const char *base_dir);
 
+  RC rename(const string &new_name);
+
   /**
    * @brief 删除与此表相关的所有物理文件（元数据、数据、索引等）
    */
@@ -85,10 +88,6 @@ public:
    */
   RC make_record(int value_num, const Value *values, Record &record);
 
-  // ------------------- [BEGIN 低耦合修复 缺陷 2a] -------------------
-  // 修复: 添加一个辅助函数，让 Table 层 (而不是 SQL 执行层) 
-  //       负责将更新的 Values (包括 LOB) 正确 "翻译" 到 
-  //       Record 缓冲区中。
   /**
    * @brief 基于旧记录，生成一个包含更新后数据的新记录
    * @param old_record 原始记录 (用于复制)
@@ -106,7 +105,6 @@ public:
    * @param value 新值
    */
   RC set_field_value_to_record(Record &record, const FieldMeta *field, const Value &value);
-  // -------------------- [END 低耦合修复 缺陷 2a] --------------------
 
   /**
    * @brief 在当前的表中插入一条记录
@@ -124,8 +122,11 @@ public:
   RC get_record(const RID &rid, Record &record);
 
   // TODO refactor
-  RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
+  // RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, const char *index_name, bool is_unique = false);
 
+RC create_index(Trx *trx, const std::vector<const FieldMeta *> &field_metas, 
+                const char *index_name, bool is_unique,
+                IndexMeta::IndexType index_type, const char *parser_name);
 
   RC drop_index(Trx *trx,const char *index_name);//已经匹配对应表，所以只需要考虑索引名
 

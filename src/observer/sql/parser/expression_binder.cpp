@@ -20,6 +20,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/select_stmt.h"
 #include "sql/stmt/filter_stmt.h"
 #include "storage/view/view.h"
+#include "sql/expr/expr_match_against.h"
 
 using namespace common;
 
@@ -95,7 +96,14 @@ RC ExpressionBinder::bind_expression(unique_ptr<Expression> &expr, vector<unique
       return bind_aggregate_expression(expr, bound_expressions);
     } break;
 
-    // 新增：处理未绑定的子查询
+    case ExprType::MATCH_AGAINST: {
+      return bind_match_against_expression(expr, bound_expressions);
+    } break;
+
+    case ExprType::TOKENIZE: {
+      return bind_tokenize_expression(expr, bound_expressions);
+    } break;
+
     case ExprType::UNBOUND_SUBQUERY: {
       return bind_subquery_expression(expr, bound_expressions);
     } break;
@@ -256,6 +264,23 @@ RC ExpressionBinder::bind_unbound_field_expression(
 
   const char *table_name = unbound_field_expr->table_name();
   const char *field_name = unbound_field_expr->field_name();
+
+  // 步骤 1: 检查 ORDER BY 是否引用了 SELECT 列表中的别名
+  if (is_blank(table_name) && context_.get_select_expressions() != nullptr) {
+    for (const auto& select_expr : *context_.get_select_expressions()) {
+      
+      const char* alias = select_expr->alias();
+      
+      // 使用 C 风格字符串检查
+      // 检查 alias 指针是否有效、是否非空，并进行不区分大小写的比较
+      if (alias != nullptr && alias[0] != '\0' && 0 == strcasecmp(field_name, alias)) {
+        // 找到了!
+        // 将它移动到 bound_expressions 并返回成功
+        bound_expressions.emplace_back(std::move(expr));
+        return RC::SUCCESS;
+      }
+    }
+  }
 
   // 先尝试查找表
   Table *table = nullptr;
@@ -780,6 +805,102 @@ RC ExpressionBinder::bind_function_expression(
   //   LOG_WARN("invalid function expression. rc=%s", strrc(rc));
   //   return rc;
   // }
+
+  bound_expressions.emplace_back(std::move(expr));
+  return RC::SUCCESS;
+}
+
+RC ExpressionBinder::bind_tokenize_expression(
+    unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  auto tokenize_expr = static_cast<ExprTokenize *>(expr.get());
+
+  vector<unique_ptr<Expression>> child_bound_expressions;
+  unique_ptr<Expression>        &text_expr  = tokenize_expr->text_expr();
+  unique_ptr<Expression>        &parser_expr = tokenize_expr->parser_expr();
+
+  RC rc = bind_expression(text_expr, child_bound_expressions);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to bind text expression of TOKENIZE. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  if (child_bound_expressions.size() != 1) {
+    LOG_WARN("invalid text children number of TOKENIZE expression: %d", child_bound_expressions.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  unique_ptr<Expression> &left = child_bound_expressions[0];
+  if (left.get() != text_expr.get()) {
+    text_expr.reset(left.release());
+  }
+
+  child_bound_expressions.clear();
+  rc = bind_expression(parser_expr, child_bound_expressions);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to bind parser expression of TOKENIZE. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  if (child_bound_expressions.size() != 1) {
+    LOG_WARN("invalid parser children number of TOKENIZE expression: %d", child_bound_expressions.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  unique_ptr<Expression> &right = child_bound_expressions[0];
+  if (right.get() != parser_expr.get()) {
+    parser_expr.reset(right.release());
+  }
+
+  bound_expressions.emplace_back(std::move(expr));
+  return RC::SUCCESS;
+}
+
+RC ExpressionBinder::bind_match_against_expression(
+    unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  auto match_expr = static_cast<ExprMatchAgainst *>(expr.get());
+
+  vector<unique_ptr<Expression>> child_bound_expressions;
+  unique_ptr<Expression>        &column_expr = match_expr->column_expr();
+  unique_ptr<Expression>        &query_expr  = match_expr->query_expr();
+
+  // 1. 绑定列表达式
+  RC rc = bind_expression(column_expr, child_bound_expressions);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to bind column expression of MATCH. rc=%s", strrc(rc));
+    return rc;
+  }
+  if (child_bound_expressions.size() != 1 || child_bound_expressions[0]->type() != ExprType::FIELD) {
+    LOG_WARN("MATCH expression only supports a single column, not expression.");
+    return RC::INVALID_ARGUMENT;
+  }
+  if (child_bound_expressions[0].get() != column_expr.get()) {
+    column_expr.reset(child_bound_expressions[0].release());
+  }
+
+  // 2. 绑定查询表达式 (必须是常量字符串)
+  child_bound_expressions.clear();
+  rc = bind_expression(query_expr, child_bound_expressions);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to bind query expression of AGAINST. rc=%s", strrc(rc));
+    return rc;
+  }
+  if (child_bound_expressions.size() != 1 || child_bound_expressions[0]->type() != ExprType::VALUE) {
+    LOG_WARN("AGAINST() query must be a constant string value.");
+    return RC::INVALID_ARGUMENT;
+  }
+  if (child_bound_expressions[0].get() != query_expr.get()) {
+    query_expr.reset(child_bound_expressions[0].release());
+  }
 
   bound_expressions.emplace_back(std::move(expr));
   return RC::SUCCESS;

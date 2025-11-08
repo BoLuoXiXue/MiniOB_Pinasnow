@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/functional.h"
 #include "storage/table/table_meta.h"
 #include "storage/common/chunk.h"
+#include "storage/index/index_meta.h" // 包含 IndexType
 
 struct RID;
 class Record;
@@ -50,10 +51,12 @@ public:
   virtual RC update_record_inplace(const Record &record)                                          = 0;
   virtual RC get_record(const RID &rid, Record &record)                                           = 0;
 
-  virtual RC     create_index(Trx *trx,
-    const std::vector<const FieldMeta *> &field_metas,
-    const char *index_name,
-    bool unique) = 0;
+  virtual RC create_index(Trx *trx,
+             const std::vector<const FieldMeta *> &field_metas,
+             const char *index_name,
+             bool unique,
+             IndexMeta::IndexType index_type, const char *parser_name) = 0;
+
   /**
    * @brief 删除指定名字的索引（抽象方法）
    * @param trx 可选的事务上下文（可为 nullptr）

@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #pragma once
 
 #include "sql/expr/expression.h"
+#include "sql/expr/expr_tokenize.h"
 
 class BinderContext
 {
@@ -75,6 +76,16 @@ public:
   const unordered_map<string, string> &table_alias_map() const { return table_alias_map_; }
   const unordered_map<string, string> &view_alias_map() const { return view_alias_map_; }
 
+  /**
+   * @brief 设置 SELECT 列表的表达式，用于 ORDER BY 解析别名
+   */
+  void set_select_expressions(const vector<unique_ptr<Expression>> &expressions) {
+    select_expressions_ = &expressions;
+  }
+  const vector<unique_ptr<Expression>>* get_select_expressions() const {
+    return select_expressions_;
+  }
+
 private:
   vector<Table *> query_tables_;
   vector<View *> query_views_;  // 新增：查询中的视图列表
@@ -82,6 +93,9 @@ private:
   unordered_map<string, string> table_alias_map_;
   unordered_map<string, string> view_alias_map_;  // 新增：视图别名映射
   Db *db_ = nullptr;
+
+  // 指向 SelectStmt 中已绑定的 SELECT 列表表达式
+  const vector<unique_ptr<Expression>> *select_expressions_ = nullptr;
 };
 
 /**
@@ -111,10 +125,14 @@ private:
       unique_ptr<Expression> &arithmetic_expr, vector<unique_ptr<Expression>> &bound_expressions);
   RC bind_aggregate_expression(
       unique_ptr<Expression> &aggregate_expr, vector<unique_ptr<Expression>> &bound_expressions);
-  RC bind_function_expression
-      (unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
-  // 新增：绑定子查询表达式
-  RC bind_subquery_expression(unique_ptr<Expression> &subquery_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_function_expression(
+      unique_ptr<Expression> &function_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_match_against_expression(
+      unique_ptr<Expression> &match_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_tokenize_expression(
+      unique_ptr<Expression> &tokenize_expr, vector<unique_ptr<Expression>> &bound_expressions);
+  RC bind_subquery_expression(
+      unique_ptr<Expression> &subquery_expr, vector<unique_ptr<Expression>> &bound_expressions);
   // 新增：绑定值列表表达式
   RC bind_valuelist_expression(unique_ptr<Expression> &valuelist_expr, vector<unique_ptr<Expression>> &bound_expressions);
 

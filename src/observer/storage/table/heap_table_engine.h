@@ -41,7 +41,8 @@ public:
   RC create_index(Trx *trx,
       const std::vector<const FieldMeta *> &field_metas,
       const char *index_name,
-      bool unique) override;
+      bool unique,
+      IndexMeta::IndexType index_type, const char *parser_name) override;
   RC drop_index(Trx *trx, const char *index_name) override;
   RC get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode) override;
   RC get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode mode) override;
@@ -58,8 +59,8 @@ public:
   const std::vector<Index *>& get_indexes() const override { return indexes_; }
 
 private:
-  RC insert_entry_of_indexes(const char *record, const RID &rid);
-  RC delete_entry_of_indexes(const char *record, const RID &rid, bool error_on_not_exists);
+  RC insert_entry_of_indexes(const char *record, const RID &rid, std::vector<int>& doc_lengths);
+  RC delete_entry_of_indexes(const char *record, const RID &rid, bool error_on_not_exists, std::vector<int>& doc_lengths);
 
 private:
   DiskBufferPool    *data_buffer_pool_ = nullptr;  /// 数据文件关联的buffer pool
