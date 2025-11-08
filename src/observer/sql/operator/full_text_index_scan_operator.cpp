@@ -37,6 +37,14 @@ RC FullTextIndexScanOperator::open(Trx *trx)
   return RC::SUCCESS;
 }
 
+RC FullTextIndexScanOperator::open(Trx *trx, Tuple *outer_tuple)
+{
+  // FullTextIndexScanOperator 不依赖于外部元组。
+  // 我们只是忽略 outer_tuple 参数，并调用包含核心逻辑的 open(trx) 函数。
+  (void)outer_tuple; // 显式标记为未使用，以避免编译器警告
+  return open(trx); 
+}
+
 RC FullTextIndexScanOperator::calculate_bm25_scores()
 {
   // 1. 获取查询字符串并分词
