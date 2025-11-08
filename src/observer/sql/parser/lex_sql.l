@@ -147,6 +147,7 @@ NOT                                     RETURN_TOKEN(NOT);
 HAVING                                  RETURN_TOKEN(HAVING);
 ORDER                                   RETURN_TOKEN(ORDER);
 ASC                                     RETURN_TOKEN(ASC);
+LIMIT                                   RETURN_TOKEN(LIMIT);
 EXISTS                                  RETURN_TOKEN(EXISTS);
 IN                                      RETURN_TOKEN(IN);
 STRING_TO_VECTOR                        RETURN_TOKEN(STRING_TO_VECTOR);

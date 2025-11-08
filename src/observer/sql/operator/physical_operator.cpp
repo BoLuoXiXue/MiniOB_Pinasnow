@@ -32,6 +32,7 @@ string physical_operator_type_name(PhysicalOperatorType type)
     case PhysicalOperatorType::DELETE: return "DELETE";
     case PhysicalOperatorType::INSERT: return "INSERT";
     case PhysicalOperatorType::UPDATE: return "UPDATE";
+  case PhysicalOperatorType::LIMIT: return "LIMIT";
     case PhysicalOperatorType::SCALAR_GROUP_BY: return "SCALAR_GROUP_BY";
     case PhysicalOperatorType::HASH_GROUP_BY: return "HASH_GROUP_BY";
     case PhysicalOperatorType::GROUP_BY_VEC: return "GROUP_BY_VEC";

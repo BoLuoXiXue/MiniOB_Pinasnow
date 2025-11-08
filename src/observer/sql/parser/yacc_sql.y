@@ -160,6 +160,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         HAVING
         ORDER
         ASC
+  LIMIT
         EXISTS
         IN
         STRING_TO_VECTOR
@@ -239,6 +240,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <order_by_list>       order_by_list
 %type <order_by_node>       order_by_item
 %type <number>              opt_order_direction
+%type <number>              limit
 %type <relation_with_alias> relation_with_alias
 %type <comp>                comp_op
 %type <rel_attr>            rel_attr
@@ -703,7 +705,7 @@ select_stmt:        /* select 语句的语法解析树, 支持 UNION */
     ;
 
 single_select_stmt:        /* 当 select 语句不包含union时，执行原始的select语句（也就是单个查询） */
-    SELECT expression_list FROM rel_list where group_by having order_by
+    SELECT expression_list FROM rel_list where group_by having order_by limit
     {
       $$ = new ParsedSqlNode(SCF_SELECT); 
       if ($2 != nullptr) {
@@ -751,15 +753,18 @@ single_select_stmt:        /* 当 select 语句不包含union时，执行原始�
         $$->selection.order_by.swap(*$8);
         delete $8;
       }
+
+      $$->selection.limit_count = $9;
     }
     // 无表查询语句，比如 SELECT 1+1 等
-    | SELECT expression_list
+    | SELECT expression_list limit
     {
       $$ = new ParsedSqlNode(SCF_SELECT);
       if ($2 != nullptr) {
         $$->selection.expressions.swap(*$2);
         delete $2;
       }
+      $$->selection.limit_count = $3;
     }
     ;
 
@@ -1145,6 +1150,17 @@ order_by_list:
       }
       $$->emplace($$->begin(), std::move(*$1));
       delete $1;
+    }
+    ;
+
+limit:
+    /* empty */
+    {
+      $$ = -1;
+    }
+    | LIMIT NUMBER
+    {
+      $$ = $2;
     }
     ;
 

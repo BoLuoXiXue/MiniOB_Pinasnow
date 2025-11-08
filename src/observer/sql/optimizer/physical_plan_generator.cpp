@@ -45,6 +45,8 @@ See the Mulan PSL v2 for more details. */
 #include "sql/operator/scalar_group_by_physical_operator.h"
 #include "sql/operator/order_by_logical_operator.h"
 #include "sql/operator/order_by_physical_operator.h"
+#include "sql/operator/limit_logical_operator.h"
+#include "sql/operator/limit_physical_operator.h"
 #include "sql/operator/table_scan_vec_physical_operator.h"
 #include "sql/operator/union_logical_operator.h"
 #include "sql/operator/union_physical_operator.h"
@@ -100,6 +102,10 @@ RC PhysicalPlanGenerator::create(LogicalOperator &logical_operator, unique_ptr<P
       // 新增：ORDER BY case
     case LogicalOperatorType::ORDER_BY: {
       return create_plan(static_cast<OrderByLogicalOperator &>(logical_operator), oper, session);
+    } break;
+
+    case LogicalOperatorType::LIMIT: {
+      return create_plan(static_cast<LimitLogicalOperator &>(logical_operator), oper, session);
     } break;
 
     case LogicalOperatorType::UNION: {
@@ -491,6 +497,32 @@ RC PhysicalPlanGenerator::create_plan(
   order_by_phy_oper->add_child(std::move(child_physical_oper));
 
   oper = std::move(order_by_phy_oper);
+  return RC::SUCCESS;
+}
+
+RC PhysicalPlanGenerator::create_plan(
+    LimitLogicalOperator &logical_oper, unique_ptr<PhysicalOperator> &oper, Session *session)
+{
+  RC rc = RC::SUCCESS;
+
+  vector<unique_ptr<LogicalOperator>> &child_opers = logical_oper.children();
+  unique_ptr<PhysicalOperator>         child_physical_oper;
+
+  if (!child_opers.empty()) {
+    rc = create(*child_opers.front(), child_physical_oper, session);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to create child physical operator for limit operator. rc=%s", strrc(rc));
+      return rc;
+    }
+  }
+
+  auto limit_phy_oper = make_unique<LimitPhysicalOperator>(logical_oper.limit_count());
+
+  if (child_physical_oper) {
+    limit_phy_oper->add_child(std::move(child_physical_oper));
+  }
+
+  oper = std::move(limit_phy_oper);
   return RC::SUCCESS;
 }
 

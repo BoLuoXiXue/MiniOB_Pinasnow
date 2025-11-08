@@ -201,6 +201,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt, BinderCont
   select_stmt->having_filter_stmt_ = having_filter_stmt; // 设置 HAVING 子句的 FilterStmt
   select_stmt->group_by_.swap(group_by_expressions);
   select_stmt->order_by_.swap(bound_order_by);  // 新增：设置 ORDER BY
+  select_stmt->limit_count_ = (select_sql.limit_count < 0) ? -1 : select_sql.limit_count;
   stmt                      = select_stmt;
   return RC::SUCCESS;
 }
