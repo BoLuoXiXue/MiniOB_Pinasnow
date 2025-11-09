@@ -48,3 +48,11 @@ Tuple *LimitPhysicalOperator::current_tuple()
   }
   return children_[0]->current_tuple();
 }
+
+RC LimitPhysicalOperator::tuple_schema(TupleSchema &schema) const
+{
+  if (children_.empty()) {
+    return RC::SUCCESS;
+  }
+  return children_[0]->tuple_schema(schema);
+}

@@ -19,6 +19,7 @@ public:
   RC close() override;
 
   Tuple *current_tuple() override;
+  RC tuple_schema(TupleSchema &schema) const override;
 
 private:
   int limit_count_;
