@@ -155,6 +155,7 @@ struct SelectSqlNode
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
   vector<ConditionSqlNode>                  having_conditions;  ///< HAVING 子句条件
   vector<OrderByNode>                       order_by;           ///< ORDER BY 子句
+  int                                       limit_count = -1;   ///< LIMIT 子句中的行数，-1 表示未指定
 };
 
 /**

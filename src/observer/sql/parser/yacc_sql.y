@@ -7,6 +7,7 @@
 
 #include "common/log/log.h"
 #include "common/lang/string.h"
+#include "common/sys/rc.h"
 #include "sql/parser/parse_defs.h"
 #include "sql/parser/yacc_sql.hpp"
 #include "sql/parser/lex_sql.h"
@@ -55,7 +56,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 }
 
 FunctionExpr *create_function_expression(FunctionExpr::Type type,
-                           Expression *argument,
+                           Expression *first_argument,
+                           Expression *second_argument,
                            Value *additional_arg,
                            const char *sql_string,
                            YYLTYPE *llocp)
@@ -63,8 +65,14 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
   Value param;
   if (additional_arg != nullptr) {
     param = *additional_arg;
+    delete additional_arg;
   }
-  FunctionExpr *expr = new FunctionExpr(type, argument, param);
+  FunctionExpr *expr = nullptr;
+  if (second_argument != nullptr) {
+    expr = new FunctionExpr(type, first_argument, second_argument, param);
+  } else {
+    expr = new FunctionExpr(type, first_argument, param);
+  }
   expr->set_name(token_name(sql_string, llocp));
   return expr;
 }
@@ -167,8 +175,18 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
         HAVING
         ORDER
         ASC
+  LIMIT
         EXISTS
         IN
+        STRING_TO_VECTOR
+        VECTOR_TO_STRING
+        TO_VECTOR
+        FROM_VECTOR
+        DISTANCE
+        VECTOR_DISTANCE
+        COSINE
+        EUCLIDEAN
+        DOT_PRODUCT
 
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
 // Plain Old Data（POD），即“纯老式数据”，指的是符合C语言风格的简单数据结构类型，在内存中的布局是连续且可预测的，类似于C语言中的结构体（struct）或联合体（union），没有 C++ 引入的各种复杂特性
@@ -239,6 +257,7 @@ FunctionExpr *create_function_expression(FunctionExpr::Type type,
 %type <order_by_list>       order_by_list
 %type <order_by_node>       order_by_item
 %type <number>              opt_order_direction
+%type <number>              limit
 %type <relation_with_alias> relation_with_alias
 %type <comp>                comp_op
 %type <rel_attr>            rel_attr
@@ -654,6 +673,8 @@ attr_def:
       $$->name = $1;
       if ($$->type == AttrType::TEXTS) {
         $$->length = LOB_REF_SIZE;
+      } else if ($$->type == AttrType::VECTORS) {
+        $$->length = 2048;  // Default vector dimension
       } else {
         $$->length = 4;
       }
@@ -763,6 +784,17 @@ value:
       $$->set_null();
       @$ = @1;
     }
+    | function_expression {
+      Value literal_value;
+      RC rc = $1->try_get_value(literal_value);
+      if (rc != RC::SUCCESS) {
+        LOG_WARN("failed to evaluate function expression as literal. rc=%s", strrc(rc));
+        literal_value.set_null();
+      }
+      $$ = new Value(literal_value);
+      delete $1;
+      @$ = @1;
+    }
     ;
 
 // 仅包含无符号字面量，供 expression 使用，避免和 value 中的负数规则冲突
@@ -864,7 +896,7 @@ select_stmt:        /* select 语句的语法解析树, 支持 UNION */
     ;
 
 single_select_stmt:        /* 当 select 语句不包含union时，执行原始的select语句（也就是单个查询） */
-    SELECT expression_list FROM rel_list where group_by having order_by
+    SELECT expression_list FROM rel_list where group_by having order_by limit
     {
       $$ = new ParsedSqlNode(SCF_SELECT); 
       if ($2 != nullptr) {
@@ -912,15 +944,18 @@ single_select_stmt:        /* 当 select 语句不包含union时，执行原始�
         $$->selection.order_by.swap(*$8);
         delete $8;
       }
+
+      $$->selection.limit_count = $9;
     }
     // 无表查询语句，比如 SELECT 1+1 等
-    | SELECT expression_list
+    | SELECT expression_list limit
     {
       $$ = new ParsedSqlNode(SCF_SELECT);
       if ($2 != nullptr) {
         $$->selection.expressions.swap(*$2);
         delete $2;
       }
+      $$->selection.limit_count = $3;
     }
     ;
 
@@ -1038,21 +1073,46 @@ aggregate_expression:
     ;
 
 function_expression:
-    // 新增对 LENGTH、ROUND、DATE_FORMAT 函数的支持
-    // 注意函数参数可以是任意表达式，只要其结果类型符合函数要求即可
+    // 基础函数
     LENGTH LBRACE expression RBRACE {
-      $$ = create_function_expression(FunctionExpr::Type::LENGTH, $3, nullptr, sql_string, &@$);
+      $$ = create_function_expression(FunctionExpr::Type::LENGTH, $3, nullptr, nullptr, sql_string, &@$);
     }
-    // ROUND 函数可以有一个或两个参数，第二个参数默认是 0
     | ROUND LBRACE expression RBRACE {
-      $$ = create_function_expression(FunctionExpr::Type::ROUND, $3, nullptr, sql_string, &@$);
+      $$ = create_function_expression(FunctionExpr::Type::ROUND, $3, nullptr, nullptr, sql_string, &@$);
     }
     | ROUND LBRACE expression COMMA value RBRACE {
-      $$ = create_function_expression(FunctionExpr::Type::ROUND, $3, $5, sql_string, &@$);
+      $$ = create_function_expression(FunctionExpr::Type::ROUND, $3, nullptr, $5, sql_string, &@$);
     }
     | DATE_FORMAT LBRACE expression COMMA value RBRACE {
-      // 去除格式字符串的引号
-      $$ = create_function_expression(FunctionExpr::Type::DATE_FORMAT, $3, $5, sql_string, &@$);
+      $$ = create_function_expression(FunctionExpr::Type::DATE_FORMAT, $3, nullptr, $5, sql_string, &@$);
+    }
+    // 向量函数
+    | STRING_TO_VECTOR LBRACE expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::STRING_TO_VECTOR, $3, nullptr, nullptr, sql_string, &@$);
+    }
+    | TO_VECTOR LBRACE expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::STRING_TO_VECTOR, $3, nullptr, nullptr, sql_string, &@$);
+    }
+    | VECTOR_TO_STRING LBRACE expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::VECTOR_TO_STRING, $3, nullptr, nullptr, sql_string, &@$);
+    }
+    | FROM_VECTOR LBRACE expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::VECTOR_TO_STRING, $3, nullptr, nullptr, sql_string, &@$);
+    }
+    | DISTANCE LBRACE expression COMMA expression COMMA value RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::DISTANCE, $3, $5, $7, sql_string, &@$);
+    }
+    | VECTOR_DISTANCE LBRACE expression COMMA expression COMMA value RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::DISTANCE, $3, $5, $7, sql_string, &@$);
+    }
+    | COSINE LBRACE expression COMMA expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::COSINE_DISTANCE, $3, $5, nullptr, sql_string, &@$);
+    }
+    | EUCLIDEAN LBRACE expression COMMA expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::EUCLIDEAN_DISTANCE, $3, $5, nullptr, sql_string, &@$);
+    }
+    | DOT_PRODUCT LBRACE expression COMMA expression RBRACE {
+      $$ = create_function_expression(FunctionExpr::Type::DOT_PRODUCT, $3, $5, nullptr, sql_string, &@$);
     }
     | TOKENIZE_T LBRACE expression COMMA expression RBRACE {
       $$ = new ExprTokenize(unique_ptr<Expression>($3), unique_ptr<Expression>($5));
@@ -1322,6 +1382,17 @@ order_by_list:
       }
       $$->emplace($$->begin(), std::move(*$1));
       delete $1;
+    }
+    ;
+
+limit:
+    /* empty */
+    {
+      $$ = -1;
+    }
+    | LIMIT NUMBER
+    {
+      $$ = $2;
     }
     ;
 

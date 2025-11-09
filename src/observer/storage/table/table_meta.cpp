@@ -92,14 +92,22 @@ RC TableMeta::init(int32_t table_id, const char *name, const vector<FieldMeta> *
     // `i` is the col_id of fields[i]
     // 将 AttrInfoSqlNode 中的信息存储到 FieldMeta 中
     // 注意原来这里 field_id 是从 0 开始的，没有考虑隐藏列，正好空值位图不需要考虑隐藏列的问题，所以可以直接使用 i 作为 field_id，设置空值位图时直接使用 field_id 即可
+    
+    // 对于VECTOR类型，需要将维度转换为实际存储字节数
+    // 格式：[4字节维度][N个4字节float] = 4 + dimension * 4
+    int field_len = attr_info.length;
+    if (attr_info.type == AttrType::VECTORS) {
+      field_len = sizeof(int32_t) + attr_info.length * sizeof(float);
+    }
+    
     rc = fields_[i + trx_field_num].init(
-      attr_info.name.c_str(), attr_info.type, field_offset, attr_info.length, true /*visible*/, i, attr_info.nullable); // 传递 nullable 参数
+      attr_info.name.c_str(), attr_info.type, field_offset, field_len, true /*visible*/, i, attr_info.nullable); // 传递 nullable 参数
     if (OB_FAIL(rc)) {
       LOG_ERROR("Failed to init field meta. table name=%s, field name: %s", name, attr_info.name.c_str());
       return rc;
     }
 
-    field_offset += attr_info.length;
+    field_offset += field_len;
   }
 
   primary_keys_ = primary_keys;
@@ -173,7 +181,7 @@ const FieldMeta *TableMeta::field(const char *name) const
     return nullptr;
   }
   for (const FieldMeta &field : fields_) {
-    if (0 == strcmp(field.name(), name)) {
+    if (0 == strcasecmp(field.name(), name)) {
       return &field;
     }
   }
@@ -207,7 +215,7 @@ const IndexMeta *TableMeta::find_index_by_field(const char *field) const
 {
   for (const IndexMeta &index : indexes_) {
     const char *index_field = index.field();
-    if (index_field != nullptr && 0 == strcmp(index_field, field)) {
+    if (index_field != nullptr && 0 == strcasecmp(index_field, field)) {
       return &index;
     }
   }

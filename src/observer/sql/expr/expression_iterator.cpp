@@ -70,7 +70,15 @@ RC ExpressionIterator::iterate_child_expr(Expression &expr, function<RC(unique_p
 
     case ExprType::FUNCTION: {
       auto &function_expr = static_cast<FunctionExpr &>(expr);
-      rc                  = callback(function_expr.child());
+      if (function_expr.child()) {
+        rc = callback(function_expr.child());
+        if (OB_FAIL(rc)) {
+          break;
+        }
+      }
+      if (function_expr.second_child()) {
+        rc = callback(function_expr.second_child());
+      }
     } break;
 
     // --- 处理 TOKENIZE 表达式 ---

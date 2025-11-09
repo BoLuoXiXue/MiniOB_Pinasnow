@@ -20,6 +20,7 @@
 #include "sql/operator/union_logical_operator.h"
 #include "sql/operator/update_logical_operator.h"
 #include "sql/operator/order_by_logical_operator.h" // <-- 新增
+#include "sql/operator/limit_logical_operator.h"
 
 #include "sql/stmt/calc_stmt.h"
 #include "sql/stmt/delete_stmt.h"
@@ -206,6 +207,21 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
   last_oper = &project_oper;
 
+  // 新增：构建 LIMIT 逻辑算子
+  unique_ptr<LogicalOperator> limit_oper;
+  rc = create_limit_plan(select_stmt, limit_oper);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to create limit logical plan. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  if (limit_oper) {
+    if (*last_oper) {
+      limit_oper->add_child(std::move(*last_oper));
+    }
+    last_oper = &limit_oper;
+  }
+
   logical_operator = std::move(*last_oper);
   return RC::SUCCESS;
 }
@@ -224,6 +240,20 @@ RC LogicalPlanGenerator::create_order_by_plan(SelectStmt *select_stmt, unique_pt
   // 创建 ORDER BY 逻辑算子
   logical_operator = make_unique<OrderByLogicalOperator>(std::move(order_by_nodes));
 
+  return RC::SUCCESS;
+}
+
+// 新增：创建 LIMIT 逻辑算子的辅助函数
+RC LogicalPlanGenerator::create_limit_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator)
+{
+  int limit_count = select_stmt->limit_count();
+
+  if (limit_count < 0) {
+    logical_operator = nullptr;
+    return RC::SUCCESS;
+  }
+
+  logical_operator = make_unique<LimitLogicalOperator>(limit_count);
   return RC::SUCCESS;
 }
 

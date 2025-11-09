@@ -60,6 +60,7 @@ public:
   FilterStmt *having_filter_stmt() { return having_filter_stmt_; }
   // 新增：获取 ORDER BY 子句
   vector<OrderByNode> &order_by() { return order_by_; }
+  int limit_count() const { return limit_count_; }
 
 private:
   vector<unique_ptr<Expression>> query_expressions_;
@@ -77,4 +78,6 @@ private:
 
   // 新增：存储 ORDER BY 子句
   vector<OrderByNode> order_by_;
+
+  int limit_count_ = -1;  ///< LIMIT 值，-1 表示未指定
 };

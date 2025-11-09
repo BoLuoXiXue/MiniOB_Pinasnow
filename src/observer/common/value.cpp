@@ -19,6 +19,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/sstream.h"
 #include "common/lang/string.h"
 #include "common/log/log.h"
+#include <algorithm>
+#include <vector>
 
 Value::Value(int val) { set_int(val); }
 
@@ -40,6 +42,12 @@ Value::Value(const Value &other)
     case AttrType::CHARS:
     case AttrType::TEXTS: {
       set_string_from_other(other);
+    } break;
+    case AttrType::VECTORS: {
+      if (own_data_ && other.value_.pointer_value_ != nullptr && length_ != 0) {
+        this->value_.pointer_value_ = new char[this->length_];
+        memcpy(this->value_.pointer_value_, other.value_.pointer_value_, this->length_);
+      }
     } break;
 
     default: {
@@ -72,6 +80,12 @@ Value &Value::operator=(const Value &other)
     case AttrType::TEXTS: {
       set_string_from_other(other);
     } break;
+    case AttrType::VECTORS: {
+      if (own_data_ && other.value_.pointer_value_ != nullptr && length_ != 0) {
+        this->value_.pointer_value_ = new char[this->length_];
+        memcpy(this->value_.pointer_value_, other.value_.pointer_value_, this->length_);
+      }
+    } break;
 
     default: {
       this->value_ = other.value_;
@@ -100,6 +114,7 @@ void Value::reset()
   switch (attr_type_) {
     case AttrType::CHARS:
     case AttrType::TEXTS:
+    case AttrType::VECTORS:
       if (own_data_ && value_.pointer_value_ != nullptr) {
         delete[] value_.pointer_value_;
         value_.pointer_value_ = nullptr;
@@ -139,6 +154,23 @@ void Value::set_data(char *data, int length)
     case AttrType::DATES: {
       value_.int_value_ = *(int *)data;
       length_           = length;
+    } break;
+    case AttrType::VECTORS: {
+      if (length < static_cast<int>(sizeof(int32_t))) {
+        LOG_WARN("invalid vector payload length: %d", length);
+        set_vector(std::vector<float>());
+        break;
+      }
+
+      const int32_t dimension = *reinterpret_cast<const int32_t *>(data);
+      const int     expected_size = static_cast<int>(sizeof(int32_t) + dimension * sizeof(float));
+      if (expected_size > length) {
+        LOG_WARN("vector payload truncated. expect=%d actual=%d", expected_size, length);
+        const int truncated_dimension = std::max(0, (length - static_cast<int>(sizeof(int32_t))) / static_cast<int>(sizeof(float)));
+        set_vector(data, truncated_dimension);
+      } else {
+        set_vector(data, dimension);
+      }
     } break;
 
     default: {
@@ -272,6 +304,9 @@ void Value::set_value(const Value &value)
     case AttrType::NULLS: {
       set_null();
     } break;
+    case AttrType::VECTORS: {
+      set_vector(value.get_vector());
+    } break;
     default: {
       ASSERT(false, "got an invalid value type");
     } break;
@@ -288,11 +323,74 @@ void Value::set_string_from_other(const Value &other)
   }
 }
 
+void Value::set_vector(const vector<float> &vec)
+{
+  reset();
+  
+  int dimension = vec.size();
+  int total_size = sizeof(int32_t) + dimension * sizeof(float);
+  
+  char *data = new char[total_size];
+  *(int32_t*)data = dimension;
+  memcpy(data + sizeof(int32_t), vec.data(), dimension * sizeof(float));
+  
+  attr_type_ = AttrType::VECTORS;
+  length_ = total_size;
+  value_.pointer_value_ = data;
+  own_data_ = true;
+}
+
+void Value::set_vector(const char *data, int dimension)
+{
+  reset();
+  
+  int total_size = sizeof(int32_t) + dimension * sizeof(float);
+  char *new_data = new char[total_size];
+  memcpy(new_data, data, total_size);
+  
+  attr_type_ = AttrType::VECTORS;
+  length_ = total_size;
+  value_.pointer_value_ = new_data;
+  own_data_ = true;
+}
+
+vector<float> Value::get_vector() const
+{
+  if (attr_type_ != AttrType::VECTORS) {
+    return vector<float>();
+  }
+  
+  const char *data = value_.pointer_value_;
+  if (data == nullptr) {
+    return vector<float>();
+  }
+  
+  int dimension = *(int32_t*)data;
+  const float *values = (const float*)(data + sizeof(int32_t));
+  
+  return vector<float>(values, values + dimension);
+}
+
+int Value::get_vector_dimension() const
+{
+  if (attr_type_ != AttrType::VECTORS) {
+    return 0;
+  }
+  
+  const char *data = value_.pointer_value_;
+  if (data == nullptr) {
+    return 0;
+  }
+  
+  return *(int32_t*)data;
+}
+
 char *Value::data() const
 {
   switch (attr_type_) {
     case AttrType::CHARS:
-    case AttrType::TEXTS: {
+    case AttrType::TEXTS:
+    case AttrType::VECTORS: {
       return value_.pointer_value_;
     } break;
     default: {

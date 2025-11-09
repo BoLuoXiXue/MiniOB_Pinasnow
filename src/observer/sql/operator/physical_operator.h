@@ -52,6 +52,7 @@ enum class PhysicalOperatorType
   INSERT,
   UPDATE,
   ORDER_BY,
+  LIMIT,
   SCALAR_GROUP_BY,
   HASH_GROUP_BY,
   GROUP_BY_VEC,
