@@ -468,6 +468,20 @@ class MiniOBVectorStore(VectorStore):
             ) from e
         
         # TODO: initialize miniob data
+        try:
+            self.__log_func("Initializing MiniOB database...")
+            
+            # 注意: 使用 doc_text 和 doc_vec 作为列名,避免使用关键字
+            create_table_sql = f"CREATE TABLE vec_store (id INT, doc_text TEXT, doc_vec VECTOR({self.__embedding_dimension}));"
+            self.connector.exec(create_table_sql)
+            self.__log_func("Created table vec_store successfully")
+            
+        except Exception as e:
+            raise MiniOBException(
+                message=f"Failed to initialize MiniOB database: {str(e)}",
+                operation="DATABASE_INITIALIZATION",
+                details={"embedding_dimension": self.__embedding_dimension}
+            ) from e
 
     def similarity_search(
         self,
@@ -480,8 +494,44 @@ class MiniOBVectorStore(VectorStore):
         
         # TODO: search similar data from miniob
 
-        self.__log_func(f"Similarity search completed. Found {len(result)} documents")
-        return result
+        try:
+            self.__log_func(f"Generating embedding for query: '{query}'")
+            
+            # 将查询文本向量化
+            query_embedding = self.__embedding.embed_query(query)
+            
+            # 将向量转换为字符串格式
+            vec_str = "[" + ",".join([str(float(v)) for v in query_embedding]) + "]"
+            
+            # 构造查询语句,使用余弦距离进行相似度搜索
+            # 注意: ORDER BY 不支持别名,所以直接使用 DISTANCE 函数
+            search_sql = f"SELECT doc_text FROM vec_store ORDER BY DISTANCE(doc_vec, STRING_TO_VECTOR('{vec_str}'), 'cosine') ASC LIMIT {k};"
+            
+            self.__log_func(f"Executing similarity search SQL")
+            query_result = self.connector.exec(search_sql)
+            
+            # 解析查询结果
+            lines = query_result.strip().split('\n')
+            if len(lines) <= 1:
+                self.__log_func("No documents found")
+                return result
+            
+            # 跳过表头,处理每一行结果
+            for line in lines[1:]:
+                doc_text = line.strip()
+                if doc_text:
+                    doc = Document(page_content=doc_text, metadata={})
+                    result.append(doc)
+            
+            self.__log_func(f"Found {len(result)} similar documents")
+            return result
+    
+        except Exception as e:
+            raise MiniOBException(
+                message=f"Failed to perform similarity search: {str(e)}",
+                operation="SIMILARITY_SEARCH",
+                details={"query": query[:100], "k": k}
+            ) from e
 
     def add_documents(
         self,
@@ -519,8 +569,43 @@ class MiniOBVectorStore(VectorStore):
             )
 
         # TODO: insert data into miniob
-
-        return []
+        
+        try:
+            self.__log_func(f"Inserting {len(documents)} documents into MiniOB...")
+            
+            for idx, (document, embedding) in enumerate(zip(documents, embeddings)):
+                # 转义文本内容中的单引号
+                text_content = document.page_content.replace("'", "''")
+                
+                # 将向量转换为字符串格式
+                vec_str = "[" + ",".join([str(float(v)) for v in embedding]) + "]"
+                
+                # 构造 INSERT 语句
+                insert_sql = f"INSERT INTO vec_store VALUES ({idx}, '{text_content}', STRING_TO_VECTOR('{vec_str}'));"
+                
+                try:
+                    result = self.connector.exec(insert_sql)
+                    self.__log_func(f"Inserted document {idx}: {result}")
+                except Exception as e:
+                    self.__log_func(f"Failed to insert document {idx}: {str(e)}")
+                    if not kwargs.get('silent_errors', False):
+                        raise MiniOBDataException(
+                            message=f"Failed to insert document at index {idx}",
+                            data_type="document",
+                            row_count=idx
+                        ) from e
+            
+            self.__log_func(f"Successfully inserted {len(documents)} documents")
+            return [str(i) for i in range(len(documents))]
+            
+        except Exception as e:
+            if isinstance(e, MiniOBDataException):
+                raise
+            raise MiniOBException(
+            message=f"Failed to insert documents: {str(e)}",
+            operation="INSERT_DOCUMENTS",
+            details={"document_count": len(documents)}
+            ) from e
 
     @classmethod
     def from_texts(
@@ -598,7 +683,22 @@ class MiniOBVectorStoreComponent(LCVectorStoreComponent):
     
     def _already_build(self) -> bool:
         # TODO: check if the document has been built
-        return False
+        try:
+            # 检查表是否存在且有数据
+            check_sql = "SELECT COUNT(*) FROM vec_store;"
+            result = self.connector.exec(check_sql)
+            
+            # 解析结果,跳过表头
+            lines = result.strip().split('\n')
+            if len(lines) > 1:
+                count = int(lines[1].strip())
+                self.log(f"Found {count} documents in vec_store")
+                return count > 0
+            return False
+    
+        except Exception as e:
+            self.log(f"Error checking if documents exist: {str(e)}")
+            return False
 
     def _add_documents_to_vector_store(self, vector_store: MiniOBVectorStore) -> None:
         self.log("Preparing to add documents to vector store...")
