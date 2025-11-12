@@ -766,12 +766,16 @@ class MiniOBVectorStoreComponent(LCVectorStoreComponent):
             f"Configuration: charset={self.charset}, embedding_model={type(self.embedding_model).__name__ if self.embedding_model else 'None'}"
         )
 
+        # 【修改开始】强制设置超时时间为 120 秒，防止 Miniob 解析长 SQL 时超时
+        safe_time_limit = 120.0
+
         vector_store = MiniOBVectorStore(
             embedding=self.embedding_model if self.embedding_model else None,
             server_address=self.server_address if self.server_address else "127.0.0.1",
             server_port=self.server_port if self.server_port else 6789,
             server_socket=self.server_socket if self.server_socket else "",
-            time_limit=self.time_limit if self.time_limit else 10.0,
+            # time_limit=self.time_limit if self.time_limit else 10.0,
+            time_limit=safe_time_limit,
             charset=self.charset if self.charset else "utf-8",
             log_func=self.log,
         )
