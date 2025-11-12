@@ -48,7 +48,11 @@ void sql_debug(const char *fmt, ...)
   va_end(ap);
 
   sql_debug.add_debug_info(str);
-  LOG_DEBUG("sql debug info: [%s]", str);
+  std::string content = tuple->to_string();
+  if (content.length() > 100) {
+      content = content.substr(0, 100) + "...(truncated)";
+  }
+  LOG_DEBUG("sql debug info: %s", content.c_str());
 
   delete[] str;
 }
