@@ -586,9 +586,8 @@ class MiniOBVectorStore(VectorStore):
                 # 1. 替换单引号为双单引号 (SQL转义)
                 # 2. 替换换行符为空格 (防止 Miniob 解析错误或 SELECT 结果换行)
                 # 3. 替换 \r (Windows换行符)
-                # text_content = document.page_content.replace("'", "''").replace("\n", " ").replace("\r", "")
-                text_content = document.page_content.replace("'", "''").replace("\n", " ").replace("\r", "").replace("\x00", "")
-                
+                text_content = document.page_content.replace("'", " ").replace("\n", " ").replace("\r", "").replace("\x00", "")
+
                 # 格式化向量字符串
                 vec_str = "[" + ",".join([str(float(v)) for v in embedding]) + "]"
                 
