@@ -2594,7 +2594,7 @@
                 "tool_mode": false,
                 "trace_as_metadata": true,
                 "type": "int",
-                "value": 50
+                "value": 200
               },
               "chunk_size": {
                 "_input_type": "IntInput",
@@ -2612,7 +2612,7 @@
                 "tool_mode": false,
                 "trace_as_metadata": true,
                 "type": "int",
-                "value": 300
+                "value": 1000
               },
               "code": {
                 "advanced": true,
