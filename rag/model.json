@@ -987,6 +987,7 @@
             "frozen": false,
             "icon": "database",
             "legacy": false,
+            "lf_version": "1.5.0.post2",
             "metadata": {
               "code_hash": "1996f9248379",
               "dependencies": {
@@ -1257,7 +1258,7 @@
               },
               "time_limit": {
                 "_input_type": "FloatInput",
-                "advanced": true,
+                "advanced": false,
                 "display_name": "Search Time Limit",
                 "dynamic": false,
                 "info": "",
@@ -1272,7 +1273,7 @@
                 "tool_mode": false,
                 "trace_as_metadata": true,
                 "type": "float",
-                "value": 10
+                "value": 1000
               }
             },
             "tool_mode": false
@@ -1284,7 +1285,7 @@
         "dragging": false,
         "id": "MiniOB-V7urh",
         "measured": {
-          "height": 335,
+          "height": 417,
           "width": 320
         },
         "position": {
@@ -1906,7 +1907,7 @@
             ],
             "frozen": false,
             "icon": "Qwen",
-            "last_updated": "2025-11-12T08:59:20.286Z",
+            "last_updated": "2025-11-12T09:25:45.476Z",
             "legacy": false,
             "lf_version": "1.5.0.post2",
             "metadata": {
@@ -2771,9 +2772,9 @@
       }
     ],
     "viewport": {
-      "x": -346.7666558420949,
-      "y": -31.02818199446159,
-      "zoom": 0.7042366422089268
+      "x": 19.945326527926,
+      "y": 32.51436088511059,
+      "zoom": 0.6130736055687523
     }
   },
   "description": "Load your data for chat context with Retrieval Augmented Generation.",
