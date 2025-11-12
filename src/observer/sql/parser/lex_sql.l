@@ -48,6 +48,9 @@ extern int atoi();
 extern double atof();
 
 #define RETURN_TOKEN(token) LOG_DEBUG("%s", #token);return token
+
+// 用于存储字符串内容的缓冲区
+static std::string string_buffer;
 %}
 
 /* Prevent the need for linking with -lfl */
@@ -66,7 +69,10 @@ DIGIT            [0-9]+
 ID               [A-Za-z_]+[A-Za-z0-9_]*
 DOT              \.
 QUOTE            [\'\"]
-%x STR
+
+/* 定义字符串解析状态 */
+%x SINGLE_QUOTE_STR
+%x DOUBLE_QUOTE_STR
 
 /* 规则匹配的优先级：*/
 /* 1. 匹配的规则长的优先 */
@@ -189,8 +195,64 @@ DOT                                     RETURN_TOKEN(DOT_PRODUCT);
 "-" |
 "*" |
 "/"                                     { return yytext[0]; }
-\"[^"]*\"                               yylval->cstring = strdup(yytext); static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring); RETURN_TOKEN(SSS);
-'[^']*\'                                yylval->cstring = strdup(yytext); static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring); RETURN_TOKEN(SSS);
+
+ /* 单引号字符串处理 - 支持 '' 转义和换行符 */
+'                                       { 
+                                          string_buffer.clear(); 
+                                          string_buffer += '\'';  // 保留开头的单引号
+                                          BEGIN(SINGLE_QUOTE_STR); 
+                                        }
+<SINGLE_QUOTE_STR>{
+  ''                                    { string_buffer += "'"; }  // 双单引号转义
+  '                                     { 
+                                          string_buffer += '\'';  // 保留结尾的单引号
+                                          BEGIN(INITIAL);
+                                          yylval->cstring = strdup(string_buffer.c_str());
+                                          static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring);
+                                          RETURN_TOKEN(SSS);
+                                        }
+  \n                                    { 
+                                          string_buffer += ' ';  // 将换行符转换为空格
+                                          yylineno++; 
+                                          yycolumn = 0;
+                                        }
+  \r                                    { string_buffer += ' '; }  // 将回车符转换为空格
+  [^'\n\r]+                             { string_buffer += yytext; }
+  <<EOF>>                               { 
+                                          LOG_ERROR("Unterminated single-quoted string at line %d", yylineno);
+                                          BEGIN(INITIAL);
+                                          return -1; 
+                                        }
+}
+
+ /* 双引号字符串处理 - 类似单引号处理 */
+\"                                      { 
+                                          string_buffer.clear();
+                                          string_buffer += '\"';  // 保留开头的双引号
+                                          BEGIN(DOUBLE_QUOTE_STR); 
+                                        }
+<DOUBLE_QUOTE_STR>{
+  \"\"                                  { string_buffer += "\""; }  // 双双引号转义
+  \"                                    { 
+                                          string_buffer += '\"';  // 保留结尾的双引号
+                                          BEGIN(INITIAL);
+                                          yylval->cstring = strdup(string_buffer.c_str());
+                                          static_cast<std::vector<char*>*>(yyextra)->push_back(yylval->cstring);
+                                          RETURN_TOKEN(SSS);
+                                        }
+  \n                                    { 
+                                          string_buffer += ' ';  // 将换行符转换为空格
+                                          yylineno++; 
+                                          yycolumn = 0;
+                                        }
+  \r                                    { string_buffer += ' '; }  // 将回车符转换为空格
+  [^\"\n\r]+                            { string_buffer += yytext; }
+  <<EOF>>                               { 
+                                          LOG_ERROR("Unterminated double-quoted string at line %d", yylineno);
+                                          BEGIN(INITIAL);
+                                          return -1; 
+                                        }
+}
 
 .                                       LOG_DEBUG("Unknown character [%c]",yytext[0]); return yytext[0];
 %%

@@ -575,7 +575,7 @@ class MiniOBVectorStore(VectorStore):
             
             for idx, (document, embedding) in enumerate(zip(documents, embeddings)):
                 # 转义文本内容中的单引号
-                text_content = document.page_content.replace("'", "''")
+                text_content = document.page_content.replace("'", "''").replace("\n", " ").replace("\r", " ")
                 
                 # 将向量转换为字符串格式
                 vec_str = "[" + ",".join([str(float(v)) for v in embedding]) + "]"
@@ -658,7 +658,7 @@ class MiniOBVectorStoreComponent(LCVectorStoreComponent):
             name="time_limit",
             display_name="Search Time Limit",
             advanced=True,
-            value=10.0,
+            value=1000.0,
         ),
         StrInput(
             name="charset",
